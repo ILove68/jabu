@@ -36,7 +36,10 @@ typedef enum {
     STMT_EXPR,
     STMT_RETURN,
     STMT_IF,
-    STMT_FOR
+    STMT_FOR,
+    STMT_WHILE,
+    STMT_BREAK,
+    STMT_CONTINUE
 } StmtKind;
 
 struct Stmt {

@@ -89,6 +89,18 @@ static void print_stmt(const Stmt *stmt, int depth) {
             printf("\n");
             print_block(&stmt->body, depth + 1);
             break;
+        case STMT_WHILE:
+            printf("while ");
+            print_expr(stmt->value);
+            printf("\n");
+            print_block(&stmt->body, depth + 1);
+            break;
+        case STMT_BREAK:
+            printf("break\n");
+            break;
+        case STMT_CONTINUE:
+            printf("continue\n");
+            break;
     }
 }
 

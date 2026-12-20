@@ -28,6 +28,7 @@ typedef struct {
     int depth;
     Type return_type;
     int temp_count;
+    int loop_depth;
 } Gen;
 
 static const char *type_name(Type type) {
@@ -501,11 +502,41 @@ static void emit_stmt(Gen *gen, const Stmt *stmt) {
             begin_scope(gen);
             declare(gen, stmt->name, TYPE_INT, 0);
             gen->depth--;
+            gen->loop_depth++;
             emit_block(gen, &stmt->body);
+            gen->loop_depth--;
             gen->depth++;
             end_scope(gen);
             indent(gen);
             fprintf(gen->out, "}\n");
+            break;
+        }
+
+        case STMT_WHILE: {
+            Type type = check_expr(gen, stmt->value);
+            if (type != TYPE_ERROR && type != TYPE_BOOL) {
+                error(gen, stmt->line, "'while' needs a bool but got %s%s", type_name(type), "");
+            }
+            indent(gen);
+            fprintf(gen->out, "while (");
+            emit_expr(gen, stmt->value);
+            fprintf(gen->out, ") {\n");
+            gen->loop_depth++;
+            emit_block(gen, &stmt->body);
+            gen->loop_depth--;
+            indent(gen);
+            fprintf(gen->out, "}\n");
+            break;
+        }
+
+        case STMT_BREAK:
+        case STMT_CONTINUE: {
+            const char *word = stmt->kind == STMT_BREAK ? "break" : "continue";
+            if (gen->loop_depth == 0) {
+                error(gen, stmt->line, "'%s' can only be used inside a loop%s", word, "");
+            }
+            indent(gen);
+            fprintf(gen->out, "%s;\n", word);
             break;
         }
     }

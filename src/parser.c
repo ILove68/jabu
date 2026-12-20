@@ -235,11 +235,21 @@ static Stmt *parse_for(Parser *parser) {
     return stmt;
 }
 
+static Stmt *parse_while(Parser *parser) {
+    Stmt *stmt = new_stmt(parser, STMT_WHILE);
+    stmt->value = parse_expr(parser);
+    stmt->body = parse_block(parser);
+    return stmt;
+}
+
 static Stmt *parse_stmt(Parser *parser) {
     if (match(parser, TOKEN_LET)) return parse_let(parser, 0);
     if (match(parser, TOKEN_VAR)) return parse_let(parser, 1);
     if (match(parser, TOKEN_IF)) return parse_if(parser);
     if (match(parser, TOKEN_FOR)) return parse_for(parser);
+    if (match(parser, TOKEN_WHILE)) return parse_while(parser);
+    if (match(parser, TOKEN_BREAK)) return new_stmt(parser, STMT_BREAK);
+    if (match(parser, TOKEN_CONTINUE)) return new_stmt(parser, STMT_CONTINUE);
 
     if (match(parser, TOKEN_RETURN)) {
         Stmt *stmt = new_stmt(parser, STMT_RETURN);
