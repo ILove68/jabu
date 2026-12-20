@@ -1,0 +1,79 @@
+# Jabu
+
+**Native by nature.** A compiled programming language that is simple and fast.
+
+[Português](README.md) · **English**
+
+```
+fn main() {
+    let name = input("What's your name? ").trim()
+    print("Hi, {name}! Your name has {name.length} letters.")
+
+    for i in 1 to 3 {
+        print("round {i}")
+    }
+
+    print(double(21))
+}
+
+fn double(x: int): int {
+    return x * 2
+}
+```
+
+> [!WARNING]
+> Jabu is at an early stage (version 0.3). The language will still change a lot.
+
+## Why Jabu?
+
+- **Fast:** compiles to a native program, with no Node or Python needed.
+- **Errors before running:** types and names are checked at compile time, with the line of the problem.
+- **Safe numbers:** if a calculation overflows, the program stops instead of giving a wrong result.
+- **Text done right:** `"Antônio".length` is 7 and `"ação".upper()` is `"AÇÃO"`.
+
+## Installation
+
+Jabu runs on Linux x86-64 (or WSL on Windows) and needs a C compiler such as `gcc`.
+
+Download the latest version from [Releases](https://github.com/jabulang/jabu/releases), or build from source:
+
+```
+git clone https://github.com/jabulang/jabu.git
+cd jabu
+make
+sudo make install
+```
+
+## Usage
+
+```
+jabu run hello.jabu     # build and run
+jabu build hello.jabu   # create the executable in build/hello
+jabu c hello.jabu       # show the generated C code
+jabu version            # show the version
+```
+
+## What works today
+
+| Feature | Example |
+| --- | --- |
+| Variables | `let name = "Ana"` (fixed) and `var age = 20` (changes) |
+| Types | `int`, `bool`, `str` |
+| Functions | `fn double(x: int): int { return x * 2 }` |
+| Conditions | `if`, `else if`, `else` |
+| Loops | `for i in 1 to 10`, `while`, `break`, `continue` |
+| Text | `"Hi, {name}!"`, `+`, `.length`, `.upper()`, `.lower()`, `.trim()`, `.has()` |
+| Input and output | `print(x)` and `input("question")` |
+
+See more in [examples](examples).
+
+## Development
+
+```
+make debug   # build with memory checks
+make test    # run the tests
+```
+
+## License
+
+[MIT](LICENSE)

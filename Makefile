@@ -1,0 +1,51 @@
+VERSION := 0.3.0
+
+CC      ?= cc
+CFLAGS  := -std=c11 -Wall -Wextra -pedantic -DJABU_VERSION=\"$(VERSION)\"
+SOURCES := $(wildcard src/*.c)
+HEADERS := $(wildcard src/*.h)
+PREFIX  ?= /usr/local
+DIST    := jabu-$(VERSION)-linux-x86_64
+
+.PHONY: all debug test install uninstall dist clean
+
+all: build/jabu
+
+build/jabu: $(SOURCES) $(HEADERS)
+	@mkdir -p build
+	$(CC) $(CFLAGS) -O2 $(SOURCES) -o $@
+
+debug: $(SOURCES) $(HEADERS)
+	@mkdir -p build
+	$(CC) $(CFLAGS) -g -fsanitize=address,undefined $(SOURCES) -o build/jabu
+
+test: build/jabu
+	@failed=0; \
+	for file in tests/*.jabu; do \
+		expected="$${file%.jabu}.out"; \
+		if ./build/jabu run "$$file" 2>&1 | diff -q - "$$expected" > /dev/null; then \
+			echo "  ok    $$file"; \
+		else \
+			echo "  FAIL  $$file"; \
+			failed=1; \
+		fi; \
+	done; \
+	exit $$failed
+
+install: build/jabu
+	install -d $(DESTDIR)$(PREFIX)/bin
+	install -m 755 build/jabu $(DESTDIR)$(PREFIX)/bin/jabu
+
+uninstall:
+	rm -f $(DESTDIR)$(PREFIX)/bin/jabu
+
+dist: $(SOURCES) $(HEADERS)
+	@mkdir -p build/$(DIST)
+	$(CC) $(CFLAGS) -O2 -static $(SOURCES) -o build/$(DIST)/jabu
+	cp README.md LICENSE CHANGELOG.md build/$(DIST)/
+	cp -r examples build/$(DIST)/
+	tar -C build -czf build/$(DIST).tar.gz $(DIST)
+	@echo "created build/$(DIST).tar.gz"
+
+clean:
+	rm -rf build

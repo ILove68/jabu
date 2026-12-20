@@ -14,6 +14,10 @@
 #include "lexer.h"
 #include "parser.h"
 
+#ifndef JABU_VERSION
+#define JABU_VERSION "dev"
+#endif
+
 static char *read_file(const char *path) {
     FILE *file = fopen(path, "rb");
     if (file == NULL) return NULL;
@@ -116,10 +120,16 @@ static void usage(void) {
         "  build   build the program into build/\n"
         "  c       show the generated C code\n"
         "  ast     show the syntax tree\n"
-        "  tokens  show the tokens\n");
+        "  tokens  show the tokens\n"
+        "  version show the Jabu version\n");
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && (strcmp(argv[1], "version") == 0 || strcmp(argv[1], "--version") == 0)) {
+        printf("jabu %s\n", JABU_VERSION);
+        return 0;
+    }
+
     if (argc < 3) {
         usage();
         return 1;

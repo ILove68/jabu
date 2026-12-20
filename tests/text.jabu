@@ -1,0 +1,11 @@
+fn main() {
+    let name = "  Antônio  ".trim()
+    print(name.length)
+    print(name.bytes)
+    print(name.upper())
+    print("AÇÃO".lower())
+    print(name.has("tô"))
+    print("oi 👋".length)
+    print("a" + "b" + "c")
+    print("{1 + 2} {true} {name}")
+}

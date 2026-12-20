@@ -1,0 +1,7 @@
+fn main() {
+    let x = 1
+    x = 2
+    print(y)
+    let s: str = 5
+    print("a" + 1)
+}

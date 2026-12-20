@@ -1,0 +1,4 @@
+tests/type_errors.jabu:3: error: 'x' cannot change, declare it with 'var' instead of 'let'
+tests/type_errors.jabu:4: error: unknown name 'y'
+tests/type_errors.jabu:5: error: expected str but got int
+tests/type_errors.jabu:6: error: cannot add str and int, use "{}" to put values in text

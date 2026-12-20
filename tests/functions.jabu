@@ -1,0 +1,24 @@
+fn main() {
+    print(fib(20))
+    print(max(3, 9))
+    print(is_even(10))
+    print(-7 / 2)
+}
+
+fn fib(n: int): int {
+    if n < 2 {
+        return n
+    }
+    return fib(n - 1) + fib(n - 2)
+}
+
+fn max(a: int, b: int): int {
+    if a > b {
+        return a
+    }
+    return b
+}
+
+fn is_even(n: int): bool {
+    return n - n / 2 * 2 == 0
+}

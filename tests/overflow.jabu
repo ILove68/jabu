@@ -1,0 +1,7 @@
+fn main() {
+    var x = 1
+    for i in 1 to 70 {
+        x = x * 2
+    }
+    print(x)
+}
