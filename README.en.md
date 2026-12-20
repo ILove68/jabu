@@ -33,7 +33,7 @@ fn double(x: int): int {
 ```
 
 > [!WARNING]
-> Jabu is at an early stage (version 0.3). The language will still change a lot.
+> Jabu is at an early stage (version 0.4). The language will still change a lot.
 
 ## Why Jabu?
 
@@ -73,6 +73,8 @@ jabu version            # show the version
 | Functions | `fn double(x: int): int { return x * 2 }` |
 | Conditions | `if`, `else if`, `else` |
 | Loops | `for i in 1 to 10`, `while`, `break`, `continue` |
+| Structs | `struct User { name: str }` and `User { name: "Ana" }` |
+| Lists | `[1, 2, 3]`, `[int]`, `xs[0]`, `.add()`, `.remove()`, `.has()`, `for x in xs` |
 | Text | `"Hi, {name}!"`, `+`, `.length`, `.upper()`, `.lower()`, `.trim()`, `.has()` |
 | Input and output | `print(x)` and `input("question")` |
 
