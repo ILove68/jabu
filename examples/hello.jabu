@@ -1,3 +1,14 @@
 fn main() {
-    print(42)
+    let name = "Vini"
+    print("Hello, {name}!")
+
+    for i in 1 to 3 {
+        print(i)
+    }
+
+    print(double(21))
+}
+
+fn double(x: int): int {
+    return x * 2
 }

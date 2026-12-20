@@ -3,12 +3,41 @@
 
 typedef enum {
     TOKEN_FN,
+    TOKEN_LET,
+    TOKEN_VAR,
+    TOKEN_IF,
+    TOKEN_ELSE,
+    TOKEN_FOR,
+    TOKEN_IN,
+    TOKEN_TO,
+    TOKEN_RETURN,
+    TOKEN_TRUE,
+    TOKEN_FALSE,
+
     TOKEN_IDENT,
     TOKEN_INT,
+    TOKEN_STRING,
+
     TOKEN_LPAREN,
     TOKEN_RPAREN,
     TOKEN_LBRACE,
     TOKEN_RBRACE,
+    TOKEN_COMMA,
+    TOKEN_COLON,
+
+    TOKEN_PLUS,
+    TOKEN_MINUS,
+    TOKEN_STAR,
+    TOKEN_SLASH,
+    TOKEN_EQUAL,
+    TOKEN_EQUAL_EQUAL,
+    TOKEN_BANG,
+    TOKEN_BANG_EQUAL,
+    TOKEN_LESS,
+    TOKEN_LESS_EQUAL,
+    TOKEN_GREATER,
+    TOKEN_GREATER_EQUAL,
+
     TOKEN_EOF,
     TOKEN_ERROR
 } TokenKind;
@@ -27,5 +56,6 @@ typedef struct {
 
 void lexer_init(Lexer *lexer, const char *source);
 Token lexer_next(Lexer *lexer);
+const char *token_kind_name(TokenKind kind);
 
 #endif

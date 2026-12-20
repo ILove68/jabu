@@ -1,5 +1,66 @@
 #include "lexer.h"
 #include <ctype.h>
+#include <string.h>
+
+typedef struct {
+    const char *word;
+    TokenKind kind;
+} Keyword;
+
+static const Keyword keywords[] = {
+    { "fn", TOKEN_FN },
+    { "let", TOKEN_LET },
+    { "var", TOKEN_VAR },
+    { "if", TOKEN_IF },
+    { "else", TOKEN_ELSE },
+    { "for", TOKEN_FOR },
+    { "in", TOKEN_IN },
+    { "to", TOKEN_TO },
+    { "return", TOKEN_RETURN },
+    { "true", TOKEN_TRUE },
+    { "false", TOKEN_FALSE },
+};
+
+static const char *kind_names[] = {
+    [TOKEN_FN] = "FN",
+    [TOKEN_LET] = "LET",
+    [TOKEN_VAR] = "VAR",
+    [TOKEN_IF] = "IF",
+    [TOKEN_ELSE] = "ELSE",
+    [TOKEN_FOR] = "FOR",
+    [TOKEN_IN] = "IN",
+    [TOKEN_TO] = "TO",
+    [TOKEN_RETURN] = "RETURN",
+    [TOKEN_TRUE] = "TRUE",
+    [TOKEN_FALSE] = "FALSE",
+    [TOKEN_IDENT] = "IDENT",
+    [TOKEN_INT] = "INT",
+    [TOKEN_STRING] = "STRING",
+    [TOKEN_LPAREN] = "LPAREN",
+    [TOKEN_RPAREN] = "RPAREN",
+    [TOKEN_LBRACE] = "LBRACE",
+    [TOKEN_RBRACE] = "RBRACE",
+    [TOKEN_COMMA] = "COMMA",
+    [TOKEN_COLON] = "COLON",
+    [TOKEN_PLUS] = "PLUS",
+    [TOKEN_MINUS] = "MINUS",
+    [TOKEN_STAR] = "STAR",
+    [TOKEN_SLASH] = "SLASH",
+    [TOKEN_EQUAL] = "EQUAL",
+    [TOKEN_EQUAL_EQUAL] = "EQUAL_EQUAL",
+    [TOKEN_BANG] = "BANG",
+    [TOKEN_BANG_EQUAL] = "BANG_EQUAL",
+    [TOKEN_LESS] = "LESS",
+    [TOKEN_LESS_EQUAL] = "LESS_EQUAL",
+    [TOKEN_GREATER] = "GREATER",
+    [TOKEN_GREATER_EQUAL] = "GREATER_EQUAL",
+    [TOKEN_EOF] = "EOF",
+    [TOKEN_ERROR] = "ERROR",
+};
+
+const char *token_kind_name(TokenKind kind) {
+    return kind_names[kind];
+}
 
 void lexer_init(Lexer *lexer, const char *source) {
     lexer->current = source;
@@ -14,6 +75,10 @@ static void skip_whitespace(Lexer *lexer) {
             lexer->current++;
         } else if (c == ' ' || c == '\t' || c == '\r') {
             lexer->current++;
+        } else if (c == '/' && lexer->current[1] == '/') {
+            while (*lexer->current != '\n' && *lexer->current != '\0') {
+                lexer->current++;
+            }
         } else {
             return;
         }
@@ -24,6 +89,31 @@ static Token make_token(Lexer *lexer, TokenKind kind, int length) {
     Token token = { kind, lexer->current, length, lexer->line };
     lexer->current += length;
     return token;
+}
+
+static int is_name_start(char c) {
+    return isalpha((unsigned char)c) || c == '_';
+}
+
+static int is_name_char(char c) {
+    return isalnum((unsigned char)c) || c == '_';
+}
+
+static TokenKind keyword_or_ident(const char *start, int length) {
+    int count = sizeof(keywords) / sizeof(keywords[0]);
+    for (int i = 0; i < count; i++) {
+        if ((int)strlen(keywords[i].word) == length && memcmp(start, keywords[i].word, length) == 0) {
+            return keywords[i].kind;
+        }
+    }
+    return TOKEN_IDENT;
+}
+
+static Token one_or_two(Lexer *lexer, TokenKind single, TokenKind with_equal) {
+    if (lexer->current[1] == '=') {
+        return make_token(lexer, with_equal, 2);
+    }
+    return make_token(lexer, single, 1);
 }
 
 Token lexer_next(Lexer *lexer) {
@@ -39,12 +129,30 @@ Token lexer_next(Lexer *lexer) {
         return make_token(lexer, TOKEN_INT, length);
     }
 
+    if (is_name_start(c)) {
+        int length = 1;
+        while (is_name_char(lexer->current[length])) {
+            length++;
+        }
+        return make_token(lexer, keyword_or_ident(lexer->current, length), length);
+    }
+
     switch (c) {
         case '\0': return make_token(lexer, TOKEN_EOF, 0);
         case '(': return make_token(lexer, TOKEN_LPAREN, 1);
         case ')': return make_token(lexer, TOKEN_RPAREN, 1);
         case '{': return make_token(lexer, TOKEN_LBRACE, 1);
         case '}': return make_token(lexer, TOKEN_RBRACE, 1);
+        case ',': return make_token(lexer, TOKEN_COMMA, 1);
+        case ':': return make_token(lexer, TOKEN_COLON, 1);
+        case '+': return make_token(lexer, TOKEN_PLUS, 1);
+        case '-': return make_token(lexer, TOKEN_MINUS, 1);
+        case '*': return make_token(lexer, TOKEN_STAR, 1);
+        case '/': return make_token(lexer, TOKEN_SLASH, 1);
+        case '=': return one_or_two(lexer, TOKEN_EQUAL, TOKEN_EQUAL_EQUAL);
+        case '!': return one_or_two(lexer, TOKEN_BANG, TOKEN_BANG_EQUAL);
+        case '<': return one_or_two(lexer, TOKEN_LESS, TOKEN_LESS_EQUAL);
+        case '>': return one_or_two(lexer, TOKEN_GREATER, TOKEN_GREATER_EQUAL);
     }
 
     return make_token(lexer, TOKEN_ERROR, 1);

@@ -39,7 +39,7 @@ int main(int argc, char **argv) {
     Token token;
     do {
         token = lexer_next(&lexer);
-        printf("%d: %d '%.*s'\n", token.line, token.kind, token.length, token.start);
+        printf("%3d  %-14s %.*s\n", token.line, token_kind_name(token.kind), token.length, token.start);
     } while (token.kind != TOKEN_EOF);
 
     free(source);
