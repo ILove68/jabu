@@ -1,0 +1,323 @@
+#include "parser.h"
+#include <stdio.h>
+#include <string.h>
+
+typedef struct {
+    Lexer lexer;
+    Arena *arena;
+    const char *path;
+    Token current;
+    Token previous;
+    int had_error;
+    int panic;
+} Parser;
+
+static void error_at(Parser *parser, Token token, const char *message) {
+    if (parser->panic) return;
+    parser->panic = 1;
+    parser->had_error = 1;
+
+    fprintf(stderr, "%s:%d: error: %s", parser->path, token.line, message);
+    if (token.kind == TOKEN_EOF) {
+        fprintf(stderr, " at end of file\n");
+    } else {
+        fprintf(stderr, " near '%.*s'\n", token.length, token.start);
+    }
+}
+
+static void advance(Parser *parser) {
+    parser->previous = parser->current;
+    for (;;) {
+        parser->current = lexer_next(&parser->lexer);
+        if (parser->current.kind != TOKEN_ERROR) break;
+        error_at(parser, parser->current, "unexpected character");
+    }
+}
+
+static int check(Parser *parser, TokenKind kind) {
+    return parser->current.kind == kind;
+}
+
+static int match(Parser *parser, TokenKind kind) {
+    if (!check(parser, kind)) return 0;
+    advance(parser);
+    return 1;
+}
+
+static void expect(Parser *parser, TokenKind kind, const char *message) {
+    if (check(parser, kind)) {
+        advance(parser);
+        return;
+    }
+    error_at(parser, parser->current, message);
+}
+
+static void *grow(Parser *parser, void *items, int count, int *capacity, size_t size) {
+    if (count < *capacity) return items;
+    int new_capacity = *capacity == 0 ? 4 : *capacity * 2;
+    void *bigger = arena_alloc(parser->arena, (size_t)new_capacity * size);
+    if (items != NULL) memcpy(bigger, items, (size_t)count * size);
+    *capacity = new_capacity;
+    return bigger;
+}
+
+static Expr *new_expr(Parser *parser, ExprKind kind, Token token) {
+    Expr *expr = arena_alloc(parser->arena, sizeof(Expr));
+    expr->kind = kind;
+    expr->token = token;
+    return expr;
+}
+
+static Stmt *new_stmt(Parser *parser, StmtKind kind) {
+    Stmt *stmt = arena_alloc(parser->arena, sizeof(Stmt));
+    stmt->kind = kind;
+    stmt->line = parser->previous.line;
+    return stmt;
+}
+
+static Expr *parse_expr(Parser *parser);
+
+static Expr *parse_primary(Parser *parser) {
+    if (match(parser, TOKEN_INT)) return new_expr(parser, EXPR_INT, parser->previous);
+    if (match(parser, TOKEN_STRING)) return new_expr(parser, EXPR_STRING, parser->previous);
+    if (match(parser, TOKEN_TRUE) || match(parser, TOKEN_FALSE)) return new_expr(parser, EXPR_BOOL, parser->previous);
+    if (match(parser, TOKEN_IDENT)) return new_expr(parser, EXPR_NAME, parser->previous);
+
+    if (match(parser, TOKEN_LPAREN)) {
+        Expr *inner = parse_expr(parser);
+        expect(parser, TOKEN_RPAREN, "expected ')'");
+        return inner;
+    }
+
+    error_at(parser, parser->current, "expected a value");
+    advance(parser);
+    return new_expr(parser, EXPR_INT, parser->previous);
+}
+
+static Expr *parse_call(Parser *parser) {
+    Expr *expr = parse_primary(parser);
+
+    while (match(parser, TOKEN_LPAREN)) {
+        Expr *call = new_expr(parser, EXPR_CALL, parser->previous);
+        call->left = expr;
+        int capacity = 0;
+        if (!check(parser, TOKEN_RPAREN)) {
+            do {
+                call->args = grow(parser, call->args, call->arg_count, &capacity, sizeof(Expr *));
+                call->args[call->arg_count++] = parse_expr(parser);
+            } while (match(parser, TOKEN_COMMA));
+        }
+        expect(parser, TOKEN_RPAREN, "expected ')' after arguments");
+        expr = call;
+    }
+
+    return expr;
+}
+
+static Expr *parse_unary(Parser *parser) {
+    if (match(parser, TOKEN_MINUS) || match(parser, TOKEN_BANG)) {
+        Expr *expr = new_expr(parser, EXPR_UNARY, parser->previous);
+        expr->right = parse_unary(parser);
+        return expr;
+    }
+    return parse_call(parser);
+}
+
+static Expr *binary(Parser *parser, Expr *left, Expr *(*next)(Parser *)) {
+    Expr *expr = new_expr(parser, EXPR_BINARY, parser->previous);
+    expr->left = left;
+    expr->right = next(parser);
+    return expr;
+}
+
+static Expr *parse_factor(Parser *parser) {
+    Expr *expr = parse_unary(parser);
+    while (match(parser, TOKEN_STAR) || match(parser, TOKEN_SLASH)) {
+        expr = binary(parser, expr, parse_unary);
+    }
+    return expr;
+}
+
+static Expr *parse_term(Parser *parser) {
+    Expr *expr = parse_factor(parser);
+    while (match(parser, TOKEN_PLUS) || match(parser, TOKEN_MINUS)) {
+        expr = binary(parser, expr, parse_factor);
+    }
+    return expr;
+}
+
+static Expr *parse_comparison(Parser *parser) {
+    Expr *expr = parse_term(parser);
+    while (match(parser, TOKEN_LESS) || match(parser, TOKEN_LESS_EQUAL) ||
+           match(parser, TOKEN_GREATER) || match(parser, TOKEN_GREATER_EQUAL)) {
+        expr = binary(parser, expr, parse_term);
+    }
+    return expr;
+}
+
+static Expr *parse_equality(Parser *parser) {
+    Expr *expr = parse_comparison(parser);
+    while (match(parser, TOKEN_EQUAL_EQUAL) || match(parser, TOKEN_BANG_EQUAL)) {
+        expr = binary(parser, expr, parse_comparison);
+    }
+    return expr;
+}
+
+static Expr *parse_expr(Parser *parser) {
+    return parse_equality(parser);
+}
+
+static Stmt *parse_stmt(Parser *parser);
+
+static Block parse_block(Parser *parser) {
+    Block block = { NULL, 0 };
+    int capacity = 0;
+
+    expect(parser, TOKEN_LBRACE, "expected '{'");
+    while (!check(parser, TOKEN_RBRACE) && !check(parser, TOKEN_EOF)) {
+        Token before = parser->current;
+        Stmt *stmt = parse_stmt(parser);
+        block.items = grow(parser, block.items, block.count, &capacity, sizeof(Stmt *));
+        block.items[block.count++] = stmt;
+
+        if (parser->panic) {
+            if (parser->current.start == before.start) advance(parser);
+            parser->panic = 0;
+        }
+    }
+    expect(parser, TOKEN_RBRACE, "expected '}'");
+    return block;
+}
+
+static Stmt *parse_let(Parser *parser, int is_var) {
+    Stmt *stmt = new_stmt(parser, STMT_LET);
+    stmt->is_var = is_var;
+    expect(parser, TOKEN_IDENT, "expected a name after 'let' or 'var'");
+    stmt->name = parser->previous;
+    if (match(parser, TOKEN_COLON)) {
+        expect(parser, TOKEN_IDENT, "expected a type after ':'");
+        stmt->type = parser->previous;
+        stmt->has_type = 1;
+    }
+    expect(parser, TOKEN_EQUAL, "expected '=' after the name");
+    stmt->value = parse_expr(parser);
+    return stmt;
+}
+
+static Stmt *parse_if(Parser *parser) {
+    Stmt *stmt = new_stmt(parser, STMT_IF);
+    stmt->value = parse_expr(parser);
+    stmt->body = parse_block(parser);
+
+    if (match(parser, TOKEN_ELSE)) {
+        stmt->has_else = 1;
+        if (match(parser, TOKEN_IF)) {
+            Stmt *nested = parse_if(parser);
+            stmt->else_body.items = arena_alloc(parser->arena, sizeof(Stmt *));
+            stmt->else_body.items[0] = nested;
+            stmt->else_body.count = 1;
+        } else {
+            stmt->else_body = parse_block(parser);
+        }
+    }
+    return stmt;
+}
+
+static Stmt *parse_for(Parser *parser) {
+    Stmt *stmt = new_stmt(parser, STMT_FOR);
+    expect(parser, TOKEN_IDENT, "expected a name after 'for'");
+    stmt->name = parser->previous;
+    expect(parser, TOKEN_IN, "expected 'in'");
+    stmt->from = parse_expr(parser);
+    expect(parser, TOKEN_TO, "expected 'to'");
+    stmt->to = parse_expr(parser);
+    stmt->body = parse_block(parser);
+    return stmt;
+}
+
+static Stmt *parse_stmt(Parser *parser) {
+    if (match(parser, TOKEN_LET)) return parse_let(parser, 0);
+    if (match(parser, TOKEN_VAR)) return parse_let(parser, 1);
+    if (match(parser, TOKEN_IF)) return parse_if(parser);
+    if (match(parser, TOKEN_FOR)) return parse_for(parser);
+
+    if (match(parser, TOKEN_RETURN)) {
+        Stmt *stmt = new_stmt(parser, STMT_RETURN);
+        if (!check(parser, TOKEN_RBRACE)) {
+            stmt->value = parse_expr(parser);
+        }
+        return stmt;
+    }
+
+    Expr *expr = parse_expr(parser);
+
+    if (match(parser, TOKEN_EQUAL)) {
+        Stmt *stmt = new_stmt(parser, STMT_ASSIGN);
+        if (expr->kind != EXPR_NAME) {
+            error_at(parser, parser->previous, "can only assign to a name");
+        }
+        stmt->name = expr->token;
+        stmt->value = parse_expr(parser);
+        return stmt;
+    }
+
+    Stmt *stmt = new_stmt(parser, STMT_EXPR);
+    stmt->value = expr;
+    return stmt;
+}
+
+static void parse_fn(Parser *parser, FnDecl *fn) {
+    expect(parser, TOKEN_IDENT, "expected a function name after 'fn'");
+    fn->name = parser->previous;
+
+    expect(parser, TOKEN_LPAREN, "expected '(' after the function name");
+    int capacity = 0;
+    if (!check(parser, TOKEN_RPAREN)) {
+        do {
+            fn->params = grow(parser, fn->params, fn->param_count, &capacity, sizeof(Param));
+            Param *param = &fn->params[fn->param_count++];
+            expect(parser, TOKEN_IDENT, "expected a parameter name");
+            param->name = parser->previous;
+            expect(parser, TOKEN_COLON, "expected ':' and a type after the parameter name");
+            expect(parser, TOKEN_IDENT, "expected a type");
+            param->type = parser->previous;
+        } while (match(parser, TOKEN_COMMA));
+    }
+    expect(parser, TOKEN_RPAREN, "expected ')' after the parameters");
+
+    if (match(parser, TOKEN_COLON)) {
+        expect(parser, TOKEN_IDENT, "expected a return type after ':'");
+        fn->return_type = parser->previous;
+        fn->has_return_type = 1;
+    }
+
+    fn->body = parse_block(parser);
+}
+
+int parse_program(const char *source, const char *path, Arena *arena, Program *program) {
+    Parser parser;
+    memset(&parser, 0, sizeof(parser));
+    parser.arena = arena;
+    parser.path = path;
+    lexer_init(&parser.lexer, source);
+    advance(&parser);
+
+    program->fns = NULL;
+    program->fn_count = 0;
+    int capacity = 0;
+
+    while (!check(&parser, TOKEN_EOF)) {
+        if (match(&parser, TOKEN_FN)) {
+            program->fns = grow(&parser, program->fns, program->fn_count, &capacity, sizeof(FnDecl));
+            parse_fn(&parser, &program->fns[program->fn_count++]);
+        } else {
+            error_at(&parser, parser.current, "expected 'fn'");
+            while (!check(&parser, TOKEN_FN) && !check(&parser, TOKEN_EOF)) {
+                advance(&parser);
+            }
+        }
+        parser.panic = 0;
+    }
+
+    return !parser.had_error;
+}

@@ -1,0 +1,78 @@
+#ifndef JABU_AST_H
+#define JABU_AST_H
+
+#include "lexer.h"
+
+typedef struct Expr Expr;
+typedef struct Stmt Stmt;
+
+typedef enum {
+    EXPR_INT,
+    EXPR_STRING,
+    EXPR_BOOL,
+    EXPR_NAME,
+    EXPR_UNARY,
+    EXPR_BINARY,
+    EXPR_CALL
+} ExprKind;
+
+struct Expr {
+    ExprKind kind;
+    Token token;
+    Expr *left;
+    Expr *right;
+    Expr **args;
+    int arg_count;
+};
+
+typedef struct {
+    Stmt **items;
+    int count;
+} Block;
+
+typedef enum {
+    STMT_LET,
+    STMT_ASSIGN,
+    STMT_EXPR,
+    STMT_RETURN,
+    STMT_IF,
+    STMT_FOR
+} StmtKind;
+
+struct Stmt {
+    StmtKind kind;
+    int line;
+    Token name;
+    Token type;
+    int has_type;
+    int is_var;
+    Expr *value;
+    Expr *from;
+    Expr *to;
+    Block body;
+    Block else_body;
+    int has_else;
+};
+
+typedef struct {
+    Token name;
+    Token type;
+} Param;
+
+typedef struct {
+    Token name;
+    Param *params;
+    int param_count;
+    Token return_type;
+    int has_return_type;
+    Block body;
+} FnDecl;
+
+typedef struct {
+    FnDecl *fns;
+    int fn_count;
+} Program;
+
+void ast_print(const Program *program);
+
+#endif

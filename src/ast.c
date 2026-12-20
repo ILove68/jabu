@@ -1,0 +1,117 @@
+#include "ast.h"
+#include <stdio.h>
+
+static void print_expr(const Expr *expr) {
+    switch (expr->kind) {
+        case EXPR_INT:
+        case EXPR_STRING:
+        case EXPR_BOOL:
+        case EXPR_NAME:
+            printf("%.*s", expr->token.length, expr->token.start);
+            break;
+        case EXPR_UNARY:
+            printf("(%.*s ", expr->token.length, expr->token.start);
+            print_expr(expr->right);
+            printf(")");
+            break;
+        case EXPR_BINARY:
+            printf("(%.*s ", expr->token.length, expr->token.start);
+            print_expr(expr->left);
+            printf(" ");
+            print_expr(expr->right);
+            printf(")");
+            break;
+        case EXPR_CALL:
+            printf("(call ");
+            print_expr(expr->left);
+            for (int i = 0; i < expr->arg_count; i++) {
+                printf(" ");
+                print_expr(expr->args[i]);
+            }
+            printf(")");
+            break;
+    }
+}
+
+static void indent(int depth) {
+    for (int i = 0; i < depth; i++) {
+        printf("    ");
+    }
+}
+
+static void print_block(const Block *block, int depth);
+
+static void print_stmt(const Stmt *stmt, int depth) {
+    indent(depth);
+    switch (stmt->kind) {
+        case STMT_LET:
+            printf("%s %.*s", stmt->is_var ? "var" : "let", stmt->name.length, stmt->name.start);
+            if (stmt->has_type) {
+                printf(": %.*s", stmt->type.length, stmt->type.start);
+            }
+            printf(" = ");
+            print_expr(stmt->value);
+            printf("\n");
+            break;
+        case STMT_ASSIGN:
+            printf("set %.*s = ", stmt->name.length, stmt->name.start);
+            print_expr(stmt->value);
+            printf("\n");
+            break;
+        case STMT_EXPR:
+            print_expr(stmt->value);
+            printf("\n");
+            break;
+        case STMT_RETURN:
+            printf("return");
+            if (stmt->value != NULL) {
+                printf(" ");
+                print_expr(stmt->value);
+            }
+            printf("\n");
+            break;
+        case STMT_IF:
+            printf("if ");
+            print_expr(stmt->value);
+            printf("\n");
+            print_block(&stmt->body, depth + 1);
+            if (stmt->has_else) {
+                indent(depth);
+                printf("else\n");
+                print_block(&stmt->else_body, depth + 1);
+            }
+            break;
+        case STMT_FOR:
+            printf("for %.*s in ", stmt->name.length, stmt->name.start);
+            print_expr(stmt->from);
+            printf(" to ");
+            print_expr(stmt->to);
+            printf("\n");
+            print_block(&stmt->body, depth + 1);
+            break;
+    }
+}
+
+static void print_block(const Block *block, int depth) {
+    for (int i = 0; i < block->count; i++) {
+        print_stmt(block->items[i], depth);
+    }
+}
+
+void ast_print(const Program *program) {
+    for (int i = 0; i < program->fn_count; i++) {
+        const FnDecl *fn = &program->fns[i];
+        printf("fn %.*s(", fn->name.length, fn->name.start);
+        for (int p = 0; p < fn->param_count; p++) {
+            if (p > 0) printf(", ");
+            printf("%.*s: %.*s", fn->params[p].name.length, fn->params[p].name.start,
+                   fn->params[p].type.length, fn->params[p].type.start);
+        }
+        printf(")");
+        if (fn->has_return_type) {
+            printf(": %.*s", fn->return_type.length, fn->return_type.start);
+        }
+        printf("\n");
+        print_block(&fn->body, 1);
+    }
+}
