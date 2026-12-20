@@ -137,6 +137,15 @@ Token lexer_next(Lexer *lexer) {
         return make_token(lexer, keyword_or_ident(lexer->current, length), length);
     }
 
+    if (c == '"') {
+        int length = 1;
+        while (lexer->current[length] != '"' && lexer->current[length] != '\0') {
+            length++;
+        }
+        length++;
+        return make_token(lexer, TOKEN_STRING, length);
+    }
+
     switch (c) {
         case '\0': return make_token(lexer, TOKEN_EOF, 0);
         case '(': return make_token(lexer, TOKEN_LPAREN, 1);
