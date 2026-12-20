@@ -1,0 +1,20 @@
+fn main() {
+    let xs = [1, 2]
+    xs.add(3)
+    let e = []
+    let mixed = [1, "a"]
+    var ys = [1, 2]
+    ys.add("x")
+    print(ys["a"])
+    print(5[0])
+    print(ys.size)
+    print(ys.length())
+    print(ys == ys)
+    for c in 5 { print(c) }
+    var zs: [int] = []
+    zs = []
+    let w: [bool] = [1]
+    var ws = [[1]]
+    ws[0] = ["a"]
+    print([[]].length)
+}

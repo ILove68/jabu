@@ -8,7 +8,9 @@ typedef enum {
     TYPE_INT,
     TYPE_BOOL,
     TYPE_STR,
-    TYPE_STRUCT = 100
+    TYPE_EMPTY_LIST,
+    TYPE_STRUCT = 100,
+    TYPE_LIST = 10000
 } BaseType;
 
 typedef int Type;
@@ -36,11 +38,40 @@ typedef struct {
 } Gen;
 
 static const Program *current_program;
-static char type_buffer[4][128];
+static char type_buffer[8][128];
 static int type_buffer_next = 0;
 
+#define MAX_LIST_TYPES 256
+
+static Type list_elems[MAX_LIST_TYPES];
+static int list_type_count = 0;
+
 static int is_struct(Type type) {
-    return type >= TYPE_STRUCT;
+    return type >= TYPE_STRUCT && type < TYPE_LIST;
+}
+
+static int is_list(Type type) {
+    return type >= TYPE_LIST;
+}
+
+static Type elem_of(Type type) {
+    if (!is_list(type) || type - TYPE_LIST >= list_type_count) return TYPE_ERROR;
+    return list_elems[type - TYPE_LIST];
+}
+
+static Type list_of(Type elem) {
+    for (int i = 0; i < list_type_count; i++) {
+        if (list_elems[i] == elem) return TYPE_LIST + i;
+    }
+    if (list_type_count == MAX_LIST_TYPES) return TYPE_ERROR;
+    list_elems[list_type_count] = elem;
+    return TYPE_LIST + list_type_count++;
+}
+
+static char *next_type_buffer(void) {
+    char *buffer = type_buffer[type_buffer_next];
+    type_buffer_next = (type_buffer_next + 1) % 8;
+    return buffer;
 }
 
 static const StructDecl *struct_of(Type type) {
@@ -49,14 +80,20 @@ static const StructDecl *struct_of(Type type) {
 
 static const char *struct_text(Type type, const char *prefix) {
     const StructDecl *decl = struct_of(type);
-    char *buffer = type_buffer[type_buffer_next];
-    type_buffer_next = (type_buffer_next + 1) % 4;
+    char *buffer = next_type_buffer();
     snprintf(buffer, sizeof(type_buffer[0]), "%s%.*s", prefix, decl->name.length, decl->name.start);
     return buffer;
 }
 
 static const char *type_name(Type type) {
     if (is_struct(type)) return struct_text(type, "");
+    if (is_list(type)) {
+        const char *inner = type_name(elem_of(type));
+        char *buffer = next_type_buffer();
+        snprintf(buffer, sizeof(type_buffer[0]), "[%s]", inner);
+        return buffer;
+    }
+    if (type == TYPE_EMPTY_LIST) return "empty list";
     switch (type) {
         case TYPE_VOID: return "nothing";
         case TYPE_INT: return "int";
@@ -67,8 +104,15 @@ static const char *type_name(Type type) {
     return "?";
 }
 
+static const char *list_name(Type type, const char *prefix) {
+    char *buffer = next_type_buffer();
+    snprintf(buffer, sizeof(type_buffer[0]), "%sl%d", prefix, type - TYPE_LIST);
+    return buffer;
+}
+
 static const char *c_type(Type type) {
     if (is_struct(type)) return struct_text(type, "s_");
+    if (is_list(type)) return list_name(type, "");
     switch (type) {
         case TYPE_INT: return "int64_t";
         case TYPE_BOOL: return "bool";
@@ -119,6 +163,20 @@ static const char *text(Token token, int slot) {
 }
 
 static Type type_from_token(Gen *gen, Token token) {
+    if (token.length > 0 && token.start[0] == '[') {
+        const char *start = token.start + 1;
+        const char *end = token.start + token.length - 1;
+        while (start < end && (*start == ' ' || *start == '\t')) start++;
+        while (end > start && (end[-1] == ' ' || end[-1] == '\t')) end--;
+        Token inner = { TOKEN_IDENT, start, (int)(end - start), token.line };
+        Type elem = type_from_token(gen, inner);
+        if (elem == TYPE_ERROR) return TYPE_ERROR;
+        Type list = list_of(elem);
+        if (list == TYPE_ERROR) {
+            error(gen, token.line, "too many kinds of lists in one program%s%s", "", "");
+        }
+        return list;
+    }
     if (token_is(token, "int")) return TYPE_INT;
     if (token_is(token, "bool")) return TYPE_BOOL;
     if (token_is(token, "str")) return TYPE_STR;
@@ -174,8 +232,66 @@ static void end_scope(Gen *gen) {
 
 static Type check_expr(Gen *gen, const Expr *expr);
 
+static int is_place(const Expr *expr) {
+    return expr->kind == EXPR_NAME || expr->kind == EXPR_FIELD || expr->kind == EXPR_INDEX;
+}
+
+static int assignable(Type wanted, Type given) {
+    if (wanted == TYPE_ERROR || given == TYPE_ERROR) return 1;
+    if (given == TYPE_EMPTY_LIST) return is_list(wanted);
+    return wanted == given;
+}
+
+static void expect_type(Gen *gen, int line, Type wanted, Type given) {
+    if (!assignable(wanted, given)) {
+        error(gen, line, "expected %s but got %s", type_name(wanted), type_name(given));
+    }
+}
+
+static int needs_copy(Type type) {
+    if (is_list(type)) return 1;
+    if (!is_struct(type)) return 0;
+    const StructDecl *decl = struct_of(type);
+    for (int f = 0; f < decl->field_count; f++) {
+        Token field_type = decl->fields[f].type;
+        if (field_type.length > 0 && field_type.start[0] == '[') return 1;
+        for (int i = 0; i < current_program->struct_count; i++) {
+            if (same_name(current_program->structs[i].name, field_type) && needs_copy(TYPE_STRUCT + i)) return 1;
+        }
+    }
+    return 0;
+}
+
+static const char *copy_func(Type type) {
+    return is_list(type) ? list_name(type, "copy_") : struct_text(type, "copy_s_");
+}
+
+static const char *text_func(Type type) {
+    return is_list(type) ? list_name(type, "str_") : struct_text(type, "str_");
+}
+
+static const Expr *place_root(const Expr *expr) {
+    while (expr->kind == EXPR_FIELD || expr->kind == EXPR_INDEX) expr = expr->left;
+    return expr;
+}
+
+static int check_changeable(Gen *gen, const Expr *place, int line) {
+    const Expr *root = place_root(place);
+    if (!is_place(place) || root->kind != EXPR_NAME) {
+        error(gen, line, "only values stored in a variable can be changed%s%s", "", "");
+        return 0;
+    }
+    Local *local = find_local(gen, root->token);
+    if (local != NULL && !local->is_var) {
+        error(gen, line, "'%s' cannot change, declare it with 'var' instead of 'let'%s", text(root->token, 0), "");
+        return 0;
+    }
+    return 1;
+}
+
 static const char *str_fields[] = { "length", "bytes" };
 static const char *str_methods[] = { "upper", "lower", "trim", "has" };
+static const char *list_methods[] = { "add", "remove", "has", "clear" };
 
 static int is_one_of(Token name, const char **list, int count) {
     for (int i = 0; i < count; i++) {
@@ -205,6 +321,16 @@ static Type check_field(Gen *gen, const Expr *expr) {
         return type_from_token(gen, field->type);
     }
 
+    if (is_list(object)) {
+        if (token_is(name, "length")) return TYPE_INT;
+        if (is_one_of(name, list_methods, 4)) {
+            error(gen, name.line, "'%s' is a function, call it with %s()", text(name, 0), text(name, 1));
+            return TYPE_ERROR;
+        }
+        error(gen, name.line, "%s has no '%s'", type_name(object), text(name, 0));
+        return TYPE_ERROR;
+    }
+
     if (object != TYPE_STR) {
         error(gen, name.line, "%s has no '%s'", type_name(object), text(name, 0));
         return TYPE_ERROR;
@@ -223,6 +349,46 @@ static Type check_method(Gen *gen, const Expr *expr) {
     Token name = field->token;
     Type object = check_expr(gen, field->left);
     if (object == TYPE_ERROR) return TYPE_ERROR;
+
+    if (is_list(object)) {
+        Type elem = elem_of(object);
+        if (token_is(name, "length")) {
+            error(gen, name.line, "'%s' is not a function, use it without ()%s", text(name, 0), "");
+            return TYPE_ERROR;
+        }
+        if (!is_one_of(name, list_methods, 4)) {
+            error(gen, name.line, "%s has no '%s'", type_name(object), text(name, 0));
+            return TYPE_ERROR;
+        }
+
+        int wanted = token_is(name, "clear") ? 0 : 1;
+        if (expr->arg_count != wanted) {
+            error(gen, name.line, "'%s' expects %s", text(name, 0), wanted ? "1 value" : "no values");
+            return TYPE_ERROR;
+        }
+        Type arg = wanted ? check_expr(gen, expr->args[0]) : TYPE_VOID;
+
+        if (token_is(name, "has")) {
+            if (elem != TYPE_INT && elem != TYPE_BOOL && elem != TYPE_STR) {
+                error(gen, name.line, "'has' only works on lists of int, bool or str%s%s", "", "");
+                return TYPE_ERROR;
+            }
+            expect_type(gen, name.line, elem, arg);
+            return TYPE_BOOL;
+        }
+
+        if (!check_changeable(gen, field->left, name.line)) return TYPE_ERROR;
+
+        if (token_is(name, "add")) {
+            expect_type(gen, name.line, elem, arg);
+            return TYPE_VOID;
+        }
+        if (token_is(name, "remove")) {
+            expect_type(gen, name.line, TYPE_INT, arg);
+            return elem;
+        }
+        return TYPE_VOID;
+    }
 
     if (object != TYPE_STR) {
         error(gen, name.line, "%s has no '%s'", type_name(object), text(name, 0));
@@ -306,9 +472,7 @@ static Type check_call(Gen *gen, const Expr *expr) {
     for (int i = 0; i < expr->arg_count; i++) {
         Type given = check_expr(gen, expr->args[i]);
         Type wanted = type_from_token(gen, fn->params[i].type);
-        if (given != TYPE_ERROR && wanted != TYPE_ERROR && given != wanted) {
-            error(gen, line, "expected %s but got %s", type_name(wanted), type_name(given));
-        }
+        expect_type(gen, line, wanted, given);
     }
     return fn->has_return_type ? type_from_token(gen, fn->return_type) : TYPE_VOID;
 }
@@ -367,8 +531,8 @@ static Type check_expr(Gen *gen, const Expr *expr) {
                         error(gen, line, "cannot compare %s with %s", type_name(left), type_name(right));
                         return TYPE_ERROR;
                     }
-                    if (is_struct(left)) {
-                        error(gen, line, "cannot compare structs with == yet, compare their fields%s%s", "", "");
+                    if (is_struct(left) || is_list(left) || left == TYPE_EMPTY_LIST) {
+                        error(gen, line, "cannot compare %s with == yet%s", type_name(left), "");
                         return TYPE_ERROR;
                     }
                     return TYPE_BOOL;
@@ -407,6 +571,43 @@ static Type check_expr(Gen *gen, const Expr *expr) {
         case EXPR_FIELD:
             return check_field(gen, expr);
 
+        case EXPR_LIST: {
+            if (expr->arg_count == 0) return TYPE_EMPTY_LIST;
+            Type first = check_expr(gen, expr->args[0]);
+            int ok = first != TYPE_ERROR;
+            if (first == TYPE_VOID || first == TYPE_EMPTY_LIST) {
+                error(gen, line, "cannot tell the type of this list from its first item%s%s", "", "");
+                ok = 0;
+            }
+            for (int i = 1; i < expr->arg_count; i++) {
+                Type item = check_expr(gen, expr->args[i]);
+                if (ok && !assignable(first, item)) {
+                    error(gen, line, "all items of a list must have the same type, expected %s but got %s", type_name(first), type_name(item));
+                    ok = 0;
+                }
+            }
+            if (!ok) return TYPE_ERROR;
+            Type list = list_of(first);
+            if (list == TYPE_ERROR) {
+                error(gen, line, "too many kinds of lists in one program%s%s", "", "");
+            }
+            return list;
+        }
+
+        case EXPR_INDEX: {
+            Type list = check_expr(gen, expr->left);
+            Type index = check_expr(gen, expr->right);
+            if (list == TYPE_ERROR) return TYPE_ERROR;
+            if (!is_list(list)) {
+                error(gen, line, "only lists can be indexed with [], got %s%s", type_name(list), "");
+                return TYPE_ERROR;
+            }
+            if (index != TYPE_ERROR && index != TYPE_INT) {
+                error(gen, line, "a list index must be an int, got %s%s", type_name(index), "");
+            }
+            return elem_of(list);
+        }
+
         case EXPR_STRUCT: {
             Type type = type_from_token(gen, expr->token);
             if (type == TYPE_ERROR) return TYPE_ERROR;
@@ -433,7 +634,7 @@ static Type check_expr(Gen *gen, const Expr *expr) {
                     }
                 }
                 Type wanted = type_from_token(gen, field->type);
-                if (given != TYPE_ERROR && wanted != TYPE_ERROR && given != wanted) {
+                if (!assignable(wanted, given)) {
                     error(gen, name.line, "expected %s but got %s", type_name(wanted), type_name(given));
                     ok = 0;
                 }
@@ -471,8 +672,80 @@ static Type check_expr(Gen *gen, const Expr *expr) {
 
 static void emit_expr(Gen *gen, const Expr *expr);
 
+static void emit_place(Gen *gen, const Expr *expr) {
+    if (gen->had_error) return;
+    if (expr->kind == EXPR_FIELD) {
+        fprintf(gen->out, "(");
+        emit_place(gen, expr->left);
+        fprintf(gen->out, ").m_%s", text(expr->token, 0));
+    } else if (expr->kind == EXPR_INDEX) {
+        fprintf(gen->out, "(*%s(&", list_name(check_expr(gen, expr->left), "at_"));
+        emit_place(gen, expr->left);
+        fprintf(gen->out, ", ");
+        emit_expr(gen, expr->right);
+        fprintf(gen->out, "))");
+    } else {
+        emit_expr(gen, expr);
+    }
+}
+
+static void emit_value(Gen *gen, const Expr *expr, Type wanted) {
+    if (gen->had_error) return;
+    Type type = check_expr(gen, expr);
+    if (type == TYPE_EMPTY_LIST) {
+        fprintf(gen->out, "((%s){ 0 })", c_type(wanted));
+    } else if (is_place(expr) && needs_copy(type)) {
+        fprintf(gen->out, "%s(", copy_func(type));
+        emit_expr(gen, expr);
+        fprintf(gen->out, ")");
+    } else {
+        emit_expr(gen, expr);
+    }
+}
+
+static void emit_to_text(Gen *gen, const Expr *expr, Type type) {
+    if (gen->had_error) return;
+    if (type == TYPE_INT) {
+        fprintf(gen->out, "jabu_int_str(");
+    } else if (type == TYPE_BOOL) {
+        fprintf(gen->out, "jabu_bool_str(");
+    } else if (is_struct(type) || is_list(type)) {
+        fprintf(gen->out, "%s(", text_func(type));
+    } else if (type == TYPE_EMPTY_LIST) {
+        fprintf(gen->out, "\"[]\"");
+        return;
+    } else {
+        emit_expr(gen, expr);
+        return;
+    }
+    emit_expr(gen, expr);
+    fprintf(gen->out, ")");
+}
+
 static void emit_call(Gen *gen, const Expr *expr) {
+    if (gen->had_error) return;
     Token name = expr->left->token;
+
+    if (expr->left->kind == EXPR_FIELD && is_list(check_expr(gen, expr->left->left))) {
+        const Expr *list = expr->left->left;
+        Type list_type = check_expr(gen, list);
+        if (token_is(name, "has")) {
+            fprintf(gen->out, "%s(", list_name(list_type, "has_"));
+            emit_expr(gen, list);
+            fprintf(gen->out, ", ");
+            emit_expr(gen, expr->args[0]);
+            fprintf(gen->out, ")");
+            return;
+        }
+        fprintf(gen->out, "%s(&", list_name(list_type, token_is(name, "add") ? "add_" : token_is(name, "remove") ? "remove_" : "clear_"));
+        emit_place(gen, list);
+        if (expr->arg_count == 1) {
+            fprintf(gen->out, ", ");
+            emit_value(gen, expr->args[0], elem_of(list_type));
+        }
+        fprintf(gen->out, ")");
+        return;
+    }
 
     if (expr->left->kind == EXPR_FIELD) {
         fprintf(gen->out, "jabu_str_%s(", text(name, 0));
@@ -498,28 +771,24 @@ static void emit_call(Gen *gen, const Expr *expr) {
 
     if (token_is(name, "print")) {
         const Expr *arg = expr->args[0];
-        Type type = check_expr(gen, arg);
-        if (is_struct(type)) {
-            fprintf(gen->out, "jabu_print_str(%s(", struct_text(type, "str_"));
-            emit_expr(gen, arg);
-            fprintf(gen->out, "))");
-        } else {
-            fprintf(gen->out, "jabu_print_%s(", type_name(type));
-            emit_expr(gen, arg);
-            fprintf(gen->out, ")");
-        }
+        fprintf(gen->out, "jabu_print_str(");
+        emit_to_text(gen, arg, check_expr(gen, arg));
+        fprintf(gen->out, ")");
         return;
     }
 
+    const FnDecl *fn = find_fn(gen, name);
     fprintf(gen->out, "f_%s(", text(name, 0));
     for (int i = 0; i < expr->arg_count; i++) {
         if (i > 0) fprintf(gen->out, ", ");
-        emit_expr(gen, expr->args[i]);
+        Type wanted = fn != NULL && i < fn->param_count ? type_from_token(gen, fn->params[i].type) : TYPE_ERROR;
+        emit_value(gen, expr->args[i], wanted);
     }
     fprintf(gen->out, ")");
 }
 
 static void emit_expr(Gen *gen, const Expr *expr) {
+    if (gen->had_error) return;
     switch (expr->kind) {
         case EXPR_INT:
             fprintf(gen->out, "INT64_C(%.*s)", expr->token.length, expr->token.start);
@@ -539,42 +808,54 @@ static void emit_expr(Gen *gen, const Expr *expr) {
                 fprintf(gen->out, "(");
                 emit_expr(gen, expr->left);
                 fprintf(gen->out, ").m_%s", text(expr->token, 0));
+            } else if (is_list(check_expr(gen, expr->left))) {
+                fprintf(gen->out, "(");
+                emit_expr(gen, expr->left);
+                fprintf(gen->out, ").length");
             } else {
                 fprintf(gen->out, "jabu_str_%s(", text(expr->token, 0));
                 emit_expr(gen, expr->left);
                 fprintf(gen->out, ")");
             }
             break;
-        case EXPR_STRUCT:
-            fprintf(gen->out, "((%s){ ", c_type(type_from_token(gen, expr->token)));
+        case EXPR_STRUCT: {
+            Type type = type_from_token(gen, expr->token);
+            if (!is_struct(type)) break;
+            const StructDecl *decl = struct_of(type);
+            fprintf(gen->out, "((%s){ ", c_type(type));
             for (int i = 0; i < expr->arg_count; i++) {
+                const Param *field = find_field(decl, expr->names[i]);
                 if (i > 0) fprintf(gen->out, ", ");
                 fprintf(gen->out, ".m_%s = ", text(expr->names[i], 0));
-                emit_expr(gen, expr->args[i]);
+                emit_value(gen, expr->args[i], field != NULL ? type_from_token(gen, field->type) : TYPE_ERROR);
             }
             fprintf(gen->out, " })");
+            break;
+        }
+        case EXPR_LIST: {
+            Type type = check_expr(gen, expr);
+            Type elem = elem_of(type);
+            fprintf(gen->out, "%s(%d, (%s[]){ ", list_name(type, "from_"), expr->arg_count, c_type(elem));
+            for (int i = 0; i < expr->arg_count; i++) {
+                if (i > 0) fprintf(gen->out, ", ");
+                emit_value(gen, expr->args[i], elem);
+            }
+            fprintf(gen->out, " })");
+            break;
+        }
+        case EXPR_INDEX:
+            fprintf(gen->out, "%s(", list_name(check_expr(gen, expr->left), "get_"));
+            emit_expr(gen, expr->left);
+            fprintf(gen->out, ", ");
+            emit_expr(gen, expr->right);
+            fprintf(gen->out, ")");
             break;
         case EXPR_INTERP:
             fprintf(gen->out, "jabu_concat_n(%d", expr->arg_count);
             for (int i = 0; i < expr->arg_count; i++) {
                 const Expr *part = expr->args[i];
-                Type type = check_expr(gen, part);
                 fprintf(gen->out, ", ");
-                if (type == TYPE_INT) {
-                    fprintf(gen->out, "jabu_int_str(");
-                    emit_expr(gen, part);
-                    fprintf(gen->out, ")");
-                } else if (type == TYPE_BOOL) {
-                    fprintf(gen->out, "jabu_bool_str(");
-                    emit_expr(gen, part);
-                    fprintf(gen->out, ")");
-                } else if (is_struct(type)) {
-                    fprintf(gen->out, "%s(", struct_text(type, "str_"));
-                    emit_expr(gen, part);
-                    fprintf(gen->out, ")");
-                } else {
-                    emit_expr(gen, part);
-                }
+                emit_to_text(gen, part, check_expr(gen, part));
             }
             fprintf(gen->out, ")");
             break;
@@ -640,14 +921,15 @@ static void emit_stmt(Gen *gen, const Stmt *stmt) {
             }
             if (stmt->has_type) {
                 Type declared = type_from_token(gen, stmt->type);
-                if (type != TYPE_ERROR && declared != TYPE_ERROR && type != declared) {
-                    error(gen, stmt->line, "expected %s but got %s", type_name(declared), type_name(type));
-                }
+                expect_type(gen, stmt->line, declared, type);
                 type = declared;
+            } else if (type == TYPE_EMPTY_LIST) {
+                error(gen, stmt->line, "an empty list needs a type, like 'var %s: [int] = []'", text(stmt->name, 0), "");
+                type = TYPE_ERROR;
             }
             indent(gen);
             fprintf(gen->out, "%s%s v_%s = ", c_type(type), stmt->is_var ? "" : " const", text(stmt->name, 1));
-            emit_expr(gen, stmt->value);
+            emit_value(gen, stmt->value, type);
             fprintf(gen->out, ";\n");
             declare(gen, stmt->name, type, stmt->is_var);
             break;
@@ -655,27 +937,19 @@ static void emit_stmt(Gen *gen, const Stmt *stmt) {
 
         case STMT_ASSIGN: {
             if (stmt->target != NULL) {
-                const Expr *root = stmt->target;
-                while (root->kind == EXPR_FIELD) root = root->left;
                 Type target_type = check_expr(gen, stmt->target);
                 Type type = check_expr(gen, stmt->value);
-                if (root->kind != EXPR_NAME) {
-                    error(gen, stmt->line, "can only change fields of a variable%s%s", "", "");
-                } else if (check_expr(gen, stmt->target->left) == TYPE_ERROR) {
-                } else if (!is_struct(check_expr(gen, stmt->target->left))) {
+                Type owner = check_expr(gen, stmt->target->left);
+                if (owner == TYPE_ERROR || target_type == TYPE_ERROR) {
+                } else if (stmt->target->kind == EXPR_FIELD && !is_struct(owner)) {
                     error(gen, stmt->line, "'%s' cannot be changed%s", text(stmt->target->token, 0), "");
-                } else {
-                    Local *local = find_local(gen, root->token);
-                    if (local != NULL && !local->is_var) {
-                        error(gen, stmt->line, "'%s' cannot change, declare it with 'var' instead of 'let'%s", text(root->token, 0), "");
-                    } else if (type != TYPE_ERROR && target_type != TYPE_ERROR && type != target_type) {
-                        error(gen, stmt->line, "expected %s but got %s", type_name(target_type), type_name(type));
-                    }
+                } else if (check_changeable(gen, stmt->target, stmt->line)) {
+                    expect_type(gen, stmt->line, target_type, type);
                 }
                 indent(gen);
-                emit_expr(gen, stmt->target);
+                emit_place(gen, stmt->target);
                 fprintf(gen->out, " = ");
-                emit_expr(gen, stmt->value);
+                emit_value(gen, stmt->value, target_type);
                 fprintf(gen->out, ";\n");
                 break;
             }
@@ -686,12 +960,12 @@ static void emit_stmt(Gen *gen, const Stmt *stmt) {
                 error(gen, stmt->line, "unknown name '%s'%s", text(stmt->name, 0), "");
             } else if (!local->is_var) {
                 error(gen, stmt->line, "'%s' cannot change, declare it with 'var' instead of 'let'%s", text(stmt->name, 0), "");
-            } else if (type != TYPE_ERROR && local->type != TYPE_ERROR && type != local->type) {
-                error(gen, stmt->line, "expected %s but got %s", type_name(local->type), type_name(type));
+            } else {
+                expect_type(gen, stmt->line, local->type, type);
             }
             indent(gen);
             fprintf(gen->out, "v_%s = ", text(stmt->name, 1));
-            emit_expr(gen, stmt->value);
+            emit_value(gen, stmt->value, local != NULL ? local->type : TYPE_ERROR);
             fprintf(gen->out, ";\n");
             break;
         }
@@ -705,13 +979,13 @@ static void emit_stmt(Gen *gen, const Stmt *stmt) {
 
         case STMT_RETURN: {
             Type type = stmt->value != NULL ? check_expr(gen, stmt->value) : TYPE_VOID;
-            if (type != TYPE_ERROR && gen->return_type != TYPE_ERROR && type != gen->return_type) {
+            if (!assignable(gen->return_type, type)) {
                 error(gen, stmt->line, "this function returns %s but got %s", type_name(gen->return_type), type_name(type));
             }
             indent(gen);
             if (stmt->value != NULL) {
                 fprintf(gen->out, "return ");
-                emit_expr(gen, stmt->value);
+                emit_value(gen, stmt->value, gen->return_type);
                 fprintf(gen->out, ";\n");
             } else {
                 fprintf(gen->out, "return;\n");
@@ -742,6 +1016,39 @@ static void emit_stmt(Gen *gen, const Stmt *stmt) {
         }
 
         case STMT_FOR: {
+            if (stmt->to == NULL) {
+                Type list = check_expr(gen, stmt->from);
+                if (list != TYPE_ERROR && !is_list(list)) {
+                    error(gen, stmt->line, "'for ... in' needs a list or a range like '1 to 10', got %s%s", type_name(list), "");
+                    list = TYPE_ERROR;
+                }
+                Type elem = is_list(list) ? elem_of(list) : TYPE_ERROR;
+                int id = gen->temp_count++;
+                indent(gen);
+                fprintf(gen->out, "{\n");
+                gen->depth++;
+                indent(gen);
+                fprintf(gen->out, "%s const items_%d = ", c_type(list), id);
+                emit_value(gen, stmt->from, list);
+                fprintf(gen->out, ";\n");
+                indent(gen);
+                fprintf(gen->out, "for (int64_t i_%d = 0; i_%d < items_%d.length; i_%d++) {\n", id, id, id, id);
+                gen->depth++;
+                indent(gen);
+                fprintf(gen->out, "%s const v_%s = items_%d.items[i_%d];\n", c_type(elem), text(stmt->name, 1), id, id);
+                declare(gen, stmt->name, elem, 0);
+                gen->depth--;
+                gen->loop_depth++;
+                emit_block(gen, &stmt->body);
+                gen->loop_depth--;
+                indent(gen);
+                fprintf(gen->out, "}\n");
+                gen->depth--;
+                indent(gen);
+                fprintf(gen->out, "}\n");
+                break;
+            }
+
             Type from = check_expr(gen, stmt->from);
             Type to = check_expr(gen, stmt->to);
             if ((from != TYPE_ERROR && from != TYPE_INT) || (to != TYPE_ERROR && to != TYPE_INT)) {
@@ -836,6 +1143,13 @@ static const char *runtime[] = {
     "static inline int64_t jabu_sub(int64_t a, int64_t b) { int64_t r; if (__builtin_sub_overflow(a, b, &r)) jabu_panic(\"number too big (overflow)\"); return r; }\n",
     "static inline int64_t jabu_mul(int64_t a, int64_t b) { int64_t r; if (__builtin_mul_overflow(a, b, &r)) jabu_panic(\"number too big (overflow)\"); return r; }\n",
     "static inline int64_t jabu_div(int64_t a, int64_t b) { if (b == 0) jabu_panic(\"division by zero\"); if (a == INT64_MIN && b == -1) jabu_panic(\"number too big (overflow)\"); return a / b; }\n",
+    "static inline void jabu_check_index(int64_t i, int64_t length) {\n"
+    "    if (i < 0 || i >= length) {\n"
+    "        char message[96];\n"
+    "        snprintf(message, sizeof(message), \"index %lld is outside the list (length %lld)\", (long long)i, (long long)length);\n"
+    "        jabu_panic(message);\n"
+    "    }\n"
+    "}\n",
     "static inline int64_t jabu_neg(int64_t a) { if (a == INT64_MIN) jabu_panic(\"number too big (overflow)\"); return -a; }\n",
     "static inline void jabu_write_int(int64_t v) { printf(\"%lld\", (long long)v); }\n",
     "static inline void jabu_write_bool(bool v) { fputs(v ? \"true\" : \"false\", stdout); }\n",
@@ -966,28 +1280,41 @@ static int emit_struct(Gen *gen, int index, int *state) {
     return 1;
 }
 
+static void write_text_of(Gen *gen, Type type, const char *value) {
+    if (type == TYPE_INT) {
+        fprintf(gen->out, "jabu_int_str(%s)", value);
+    } else if (type == TYPE_BOOL) {
+        fprintf(gen->out, "jabu_bool_str(%s)", value);
+    } else if (type == TYPE_STR) {
+        fprintf(gen->out, "jabu_concat_n(3, \"\\\"\", %s, \"\\\"\")", value);
+    } else {
+        fprintf(gen->out, "%s(%s)", text_func(type), value);
+    }
+}
+
+static void write_copy_of(Gen *gen, Type type, const char *value) {
+    if (needs_copy(type)) {
+        fprintf(gen->out, "%s(%s)", copy_func(type), value);
+    } else {
+        fprintf(gen->out, "%s", value);
+    }
+}
+
 static void emit_struct_to_text(Gen *gen, const StructDecl *decl) {
-    const char *name = text(decl->name, 0);
+    char name[128];
+    snprintf(name, sizeof(name), "%.100s", text(decl->name, 0));
     fprintf(gen->out, "static const char *str_%s(s_%s v) {\n", name, name);
     if (decl->field_count == 0) {
-        fprintf(gen->out, "    (void)v;\n    return \"%s {}\";\n}\n\n", text(decl->name, 0));
+        fprintf(gen->out, "    (void)v;\n    return \"%s {}\";\n}\n\n", name);
         return;
     }
-    fprintf(gen->out, "    return jabu_concat_n(%d, \"%s { %s: \"", decl->field_count * 2 + 1,
-            text(decl->name, 0), text(decl->fields[0].name, 1));
+    fprintf(gen->out, "    return jabu_concat_n(%d, \"%s { %s: \"", decl->field_count * 2 + 1, name, text(decl->fields[0].name, 1));
     for (int f = 0; f < decl->field_count; f++) {
         Type type = type_from_token(gen, decl->fields[f].type);
-        const char *field = text(decl->fields[f].name, 1);
+        char value[160];
+        snprintf(value, sizeof(value), "v.m_%.100s", text(decl->fields[f].name, 1));
         fprintf(gen->out, ", ");
-        if (type == TYPE_INT) {
-            fprintf(gen->out, "jabu_int_str(v.m_%s)", field);
-        } else if (type == TYPE_BOOL) {
-            fprintf(gen->out, "jabu_bool_str(v.m_%s)", field);
-        } else if (type == TYPE_STR) {
-            fprintf(gen->out, "jabu_concat_n(3, \"\\\"\", v.m_%s, \"\\\"\")", field);
-        } else {
-            fprintf(gen->out, "%s(v.m_%s)", struct_text(type, "str_"), field);
-        }
+        write_text_of(gen, type, value);
         if (f + 1 < decl->field_count) {
             fprintf(gen->out, ", \", %s: \"", text(decl->fields[f + 1].name, 0));
         } else {
@@ -995,6 +1322,142 @@ static void emit_struct_to_text(Gen *gen, const StructDecl *decl) {
         }
     }
     fprintf(gen->out, ");\n}\n\n");
+}
+
+static void emit_struct_copy(Gen *gen, int index) {
+    Type type = TYPE_STRUCT + index;
+    if (!needs_copy(type)) return;
+    const StructDecl *decl = struct_of(type);
+    char name[160];
+    snprintf(name, sizeof(name), "%s", c_type(type));
+    fprintf(gen->out, "static %s %s(%s v) {\n    %s r = v;\n", name, copy_func(type), name, name);
+    for (int f = 0; f < decl->field_count; f++) {
+        Type field = type_from_token(gen, decl->fields[f].type);
+        if (!needs_copy(field)) continue;
+        char value[160];
+        snprintf(value, sizeof(value), "v.m_%.100s", text(decl->fields[f].name, 1));
+        fprintf(gen->out, "    r.m_%s = ", text(decl->fields[f].name, 1));
+        write_copy_of(gen, field, value);
+        fprintf(gen->out, ";\n");
+    }
+    fprintf(gen->out, "    return r;\n}\n\n");
+}
+
+static int list_has_equality(Type list) {
+    Type elem = elem_of(list);
+    return elem == TYPE_INT || elem == TYPE_BOOL || elem == TYPE_STR;
+}
+
+static void emit_list_prototypes(Gen *gen, Type list) {
+    char l[64];
+    char e[160];
+    snprintf(l, sizeof(l), "%s", c_type(list));
+    snprintf(e, sizeof(e), "%s", c_type(elem_of(list)));
+    FILE *out = gen->out;
+    fprintf(out, "static void %s(%s *list, %s value);\n", list_name(list, "add_"), l, e);
+    fprintf(out, "static %s *%s(%s *list, int64_t i);\n", e, list_name(list, "at_"), l);
+    fprintf(out, "static %s %s(%s list, int64_t i);\n", e, list_name(list, "get_"), l);
+    fprintf(out, "static %s %s(%s *list, int64_t i);\n", e, list_name(list, "remove_"), l);
+    fprintf(out, "static void %s(%s *list);\n", list_name(list, "clear_"), l);
+    fprintf(out, "static %s %s(int64_t count, %s *values);\n", l, list_name(list, "from_"), e);
+    fprintf(out, "static %s %s(%s list);\n", l, list_name(list, "copy_"), l);
+    fprintf(out, "static const char *%s(%s list);\n", list_name(list, "str_"), l);
+    if (list_has_equality(list)) {
+        fprintf(out, "static bool %s(%s list, %s value);\n", list_name(list, "has_"), l, e);
+    }
+}
+
+static void emit_list_functions(Gen *gen, Type list) {
+    Type elem = elem_of(list);
+    char l[64];
+    char e[160];
+    snprintf(l, sizeof(l), "%s", c_type(list));
+    snprintf(e, sizeof(e), "%s", c_type(elem));
+    FILE *out = gen->out;
+
+    fprintf(out, "static void %s(%s *list, %s value) {\n", list_name(list, "add_"), l, e);
+    fprintf(out, "    if (list->length == list->capacity) {\n");
+    fprintf(out, "        int64_t capacity = list->capacity == 0 ? 4 : list->capacity * 2;\n");
+    fprintf(out, "        %s *items = realloc(list->items, (size_t)capacity * sizeof(%s));\n", e, e);
+    fprintf(out, "        if (items == NULL) jabu_panic(\"out of memory\");\n");
+    fprintf(out, "        list->items = items;\n        list->capacity = capacity;\n    }\n");
+    fprintf(out, "    list->items[list->length++] = value;\n}\n\n");
+
+    fprintf(out, "static %s *%s(%s *list, int64_t i) {\n", e, list_name(list, "at_"), l);
+    fprintf(out, "    jabu_check_index(i, list->length);\n    return &list->items[i];\n}\n\n");
+
+    fprintf(out, "static %s %s(%s list, int64_t i) {\n", e, list_name(list, "get_"), l);
+    fprintf(out, "    jabu_check_index(i, list.length);\n    return list.items[i];\n}\n\n");
+
+    fprintf(out, "static %s %s(%s *list, int64_t i) {\n", e, list_name(list, "remove_"), l);
+    fprintf(out, "    jabu_check_index(i, list->length);\n    %s value = list->items[i];\n", e);
+    fprintf(out, "    memmove(&list->items[i], &list->items[i + 1], (size_t)(list->length - i - 1) * sizeof(%s));\n", e);
+    fprintf(out, "    list->length--;\n    return value;\n}\n\n");
+
+    fprintf(out, "static void %s(%s *list) {\n    list->length = 0;\n}\n\n", list_name(list, "clear_"), l);
+
+    fprintf(out, "static %s %s(int64_t count, %s *values) {\n", l, list_name(list, "from_"), e);
+    fprintf(out, "    %s list = { 0 };\n", l);
+    fprintf(out, "    for (int64_t i = 0; i < count; i++) %s(&list, values[i]);\n", list_name(list, "add_"));
+    fprintf(out, "    return list;\n}\n\n");
+
+    fprintf(out, "static %s %s(%s list) {\n", l, list_name(list, "copy_"), l);
+    fprintf(out, "    %s result = { 0 };\n", l);
+    fprintf(out, "    for (int64_t i = 0; i < list.length; i++) %s(&result, ", list_name(list, "add_"));
+    write_copy_of(gen, elem, "list.items[i]");
+    fprintf(out, ");\n    return result;\n}\n\n");
+
+    fprintf(out, "static const char *%s(%s list) {\n", list_name(list, "str_"), l);
+    fprintf(out, "    const char *text = \"[\";\n");
+    fprintf(out, "    for (int64_t i = 0; i < list.length; i++) text = jabu_concat_n(3, text, i == 0 ? \"\" : \", \", ");
+    write_text_of(gen, elem, "list.items[i]");
+    fprintf(out, ");\n    return jabu_concat(text, \"]\");\n}\n\n");
+
+    if (list_has_equality(list)) {
+        fprintf(out, "static bool %s(%s list, %s value) {\n", list_name(list, "has_"), l, e);
+        fprintf(out, "    for (int64_t i = 0; i < list.length; i++) {\n");
+        if (elem == TYPE_STR) {
+            fprintf(out, "        if (strcmp(list.items[i], value) == 0) return true;\n");
+        } else {
+            fprintf(out, "        if (list.items[i] == value) return true;\n");
+        }
+        fprintf(out, "    }\n    return false;\n}\n\n");
+    }
+}
+
+static void emit_functions(Gen *gen) {
+    const Program *program = gen->program;
+    FILE *out = gen->out;
+
+    for (int i = 0; i < program->fn_count; i++) {
+        emit_signature(gen, &program->fns[i]);
+        fprintf(out, ";\n");
+    }
+    fprintf(out, "\n");
+
+    for (int i = 0; i < program->fn_count; i++) {
+        const FnDecl *fn = &program->fns[i];
+        gen->local_count = 0;
+        gen->depth = 0;
+        gen->return_type = fn->has_return_type ? type_from_token(gen, fn->return_type) : TYPE_VOID;
+
+        emit_signature(gen, fn);
+        fprintf(out, " {\n");
+
+        begin_scope(gen);
+        for (int p = 0; p < fn->param_count; p++) {
+            declare(gen, fn->params[p].name, type_from_token(gen, fn->params[p].type), 0);
+        }
+        gen->depth--;
+        emit_block(gen, &fn->body);
+        gen->depth++;
+
+        if (gen->return_type != TYPE_VOID) {
+            fprintf(out, "    jabu_panic(\"function '%s' ended without returning a value\");\n", text(fn->name, 0));
+        }
+        end_scope(gen);
+        fprintf(out, "}\n\n");
+    }
 }
 
 int codegen_c(const Program *program, const char *path, FILE *out) {
@@ -1027,7 +1490,19 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
         error(&gen, main_fn->name.line, "'main' takes no values and returns nothing%s%s", "", "");
     }
 
+    list_type_count = 0;
     if (!check_structs(&gen)) return 0;
+
+    FILE *sink = tmpfile();
+    if (sink == NULL) {
+        fprintf(stderr, "error: could not create a temporary file\n");
+        return 0;
+    }
+    gen.out = sink;
+    emit_functions(&gen);
+    fclose(sink);
+    gen.out = out;
+    if (gen.had_error) return 0;
 
     for (int i = 0; runtime[i] != NULL; i++) {
         fputs(runtime[i], out);
@@ -1037,7 +1512,16 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
         const char *name = text(program->structs[i].name, 0);
         fprintf(out, "typedef struct s_%s s_%s;\n", name, name);
     }
-    if (program->struct_count > 0) fprintf(out, "\n");
+    for (int i = 0; i < list_type_count; i++) {
+        const char *name = c_type(TYPE_LIST + i);
+        fprintf(out, "typedef struct %s %s;\n", name, name);
+    }
+    fprintf(out, "\n");
+
+    for (int i = 0; i < list_type_count; i++) {
+        Type list = TYPE_LIST + i;
+        fprintf(out, "struct %s {\n    %s *items;\n    int64_t length;\n    int64_t capacity;\n};\n\n", c_type(list), c_type(elem_of(list)));
+    }
 
     int *state = calloc((size_t)program->struct_count + 1, sizeof(int));
     for (int i = 0; i < program->struct_count; i++) {
@@ -1049,42 +1533,27 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
     free(state);
 
     for (int i = 0; i < program->struct_count; i++) {
+        Type type = TYPE_STRUCT + i;
         const char *name = text(program->structs[i].name, 0);
         fprintf(out, "static const char *str_%s(s_%s v);\n", name, name);
+        if (needs_copy(type)) {
+            fprintf(out, "static %s %s(%s v);\n", c_type(type), copy_func(type), c_type(type));
+        }
     }
-    for (int i = 0; i < program->struct_count; i++) {
-        emit_struct_to_text(&gen, &program->structs[i]);
-    }
-
-    for (int i = 0; i < program->fn_count; i++) {
-        emit_signature(&gen, &program->fns[i]);
-        fprintf(out, ";\n");
+    for (int i = 0; i < list_type_count; i++) {
+        emit_list_prototypes(&gen, TYPE_LIST + i);
     }
     fprintf(out, "\n");
 
-    for (int i = 0; i < program->fn_count; i++) {
-        const FnDecl *fn = &program->fns[i];
-        gen.local_count = 0;
-        gen.depth = 0;
-        gen.return_type = fn->has_return_type ? type_from_token(&gen, fn->return_type) : TYPE_VOID;
-
-        emit_signature(&gen, fn);
-        fprintf(out, " {\n");
-
-        begin_scope(&gen);
-        for (int p = 0; p < fn->param_count; p++) {
-            declare(&gen, fn->params[p].name, type_from_token(&gen, fn->params[p].type), 0);
-        }
-        gen.depth--;
-        emit_block(&gen, &fn->body);
-        gen.depth++;
-
-        if (gen.return_type != TYPE_VOID) {
-            fprintf(out, "    jabu_panic(\"function '%s' ended without returning a value\");\n", text(fn->name, 0));
-        }
-        end_scope(&gen);
-        fprintf(out, "}\n\n");
+    for (int i = 0; i < list_type_count; i++) {
+        emit_list_functions(&gen, TYPE_LIST + i);
     }
+    for (int i = 0; i < program->struct_count; i++) {
+        emit_struct_to_text(&gen, &program->structs[i]);
+        emit_struct_copy(&gen, i);
+    }
+
+    emit_functions(&gen);
 
     fprintf(out, "int main(void) {\n    f_main();\n    return 0;\n}\n");
     return !gen.had_error;

@@ -16,7 +16,9 @@ typedef enum {
     EXPR_CALL,
     EXPR_FIELD,
     EXPR_INTERP,
-    EXPR_STRUCT
+    EXPR_STRUCT,
+    EXPR_LIST,
+    EXPR_INDEX
 } ExprKind;
 
 struct Expr {

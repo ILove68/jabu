@@ -1,0 +1,63 @@
+struct Item {
+    name: str
+    tags: [str]
+}
+
+fn main() {
+    var names = ["Ana", "Bia"]
+    names.add("Caio")
+    print(names)
+    print(names.length)
+    print(names[0])
+    names[1] = "Beatriz"
+
+    for name in names {
+        print("Olá, {name}!")
+    }
+
+    print(names.has("Caio"))
+    let removed = names.remove(0)
+    print("removi {removed}, sobrou {names}")
+
+    var numbers: [int] = []
+    for i in 1 to 5 {
+        numbers.add(i * i)
+    }
+    print(sum(numbers))
+
+    let copy = numbers
+    numbers.add(99)
+    print(copy)
+    print(numbers)
+
+    var grid = [[1, 2], [3, 4]]
+    grid[0][1] = 20
+    grid[1].add(5)
+    print(grid)
+
+    var items = [Item { name: "a", tags: ["x"] }]
+    items[0].tags.add("y")
+    items.add(Item { name: "b", tags: [] })
+    print(items)
+    print("{items[0].name} tem {items[0].tags.length} tags")
+
+    numbers.clear()
+    print(numbers.length)
+    print(firsts(["um", "dois"]))
+}
+
+fn sum(values: [int]): int {
+    var total = 0
+    for v in values {
+        total = total + v
+    }
+    return total
+}
+
+fn firsts(words: [str]): [str] {
+    var result: [str] = []
+    for w in words {
+        result.add(w.upper())
+    }
+    return result
+}

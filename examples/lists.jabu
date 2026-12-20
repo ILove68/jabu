@@ -1,0 +1,45 @@
+struct Task {
+    title: str
+    done: bool
+}
+
+fn main() {
+    var tasks: [Task] = []
+    tasks.add(Task { title: "Estudar C", done: true })
+    tasks.add(Task { title: "Escrever o parser", done: true })
+    tasks.add(Task { title: "Fazer as listas da Jabu", done: false })
+
+    for task in tasks {
+        if task.done {
+            print("[x] {task.title}")
+        } else {
+            print("[ ] {task.title}")
+        }
+    }
+
+    tasks[2].done = true
+    print("Feitas: {count_done(tasks)} de {tasks.length}")
+
+    let scores = [7, 10, 4, 9]
+    print("Maior nota: {biggest(scores)}")
+}
+
+fn count_done(tasks: [Task]): int {
+    var total = 0
+    for task in tasks {
+        if task.done {
+            total = total + 1
+        }
+    }
+    return total
+}
+
+fn biggest(values: [int]): int {
+    var best = values[0]
+    for value in values {
+        if value > best {
+            best = value
+        }
+    }
+    return best
+}

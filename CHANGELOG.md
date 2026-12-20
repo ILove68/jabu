@@ -10,6 +10,11 @@ Jabu follows [Semantic Versioning](https://semver.org). Before 1.0, any version 
 - `struct` with fields of any type, created with `Name { field: value }`.
 - Reading and changing fields with `.`, including nested fields like `a.b.c = 1`.
 - `print` and `{}` show structs, like `Point { x: 1, y: 2 }`.
+- Lists like `[1, 2, 3]` and list types like `[int]`, including lists of lists and lists inside structs.
+- `list[i]` to read and change items, with a clear error when the index is outside the list.
+- `.length`, `.add()`, `.remove()`, `.has()` and `.clear()` on lists.
+- `for item in list` loops.
+- Lists are copied when stored, so changing one list never changes another by surprise.
 
 ## [0.3.0] - 2026-12-20
 

@@ -205,6 +205,19 @@ static Expr *parse_primary(Parser *parser) {
         return inner;
     }
 
+    if (match(parser, TOKEN_LBRACKET)) {
+        Expr *list = new_expr(parser, EXPR_LIST, parser->previous);
+        int capacity = 0;
+        while (!check(parser, TOKEN_RBRACKET) && !check(parser, TOKEN_EOF)) {
+            list->args = grow(parser, list->args, list->arg_count, &capacity, sizeof(Expr *));
+            list->args[list->arg_count++] = parse_expr(parser);
+            if (!match(parser, TOKEN_COMMA)) break;
+            if (parser->panic) break;
+        }
+        expect(parser, TOKEN_RBRACKET, "expected ']' after the list items");
+        return list;
+    }
+
     error_at(parser, parser->current, "expected a value");
     advance(parser);
     return new_expr(parser, EXPR_INT, parser->previous);
@@ -219,6 +232,14 @@ static Expr *parse_call(Parser *parser) {
             Expr *field = new_expr(parser, EXPR_FIELD, parser->previous);
             field->left = expr;
             expr = field;
+            continue;
+        }
+        if (match(parser, TOKEN_LBRACKET)) {
+            Expr *index = new_expr(parser, EXPR_INDEX, parser->previous);
+            index->left = expr;
+            index->right = parse_expr(parser);
+            expect(parser, TOKEN_RBRACKET, "expected ']' after the index");
+            expr = index;
             continue;
         }
         if (!match(parser, TOKEN_LPAREN)) break;
@@ -293,6 +314,19 @@ static Expr *parse_expr(Parser *parser) {
 
 static Stmt *parse_stmt(Parser *parser);
 
+static Token parse_type(Parser *parser) {
+    if (match(parser, TOKEN_LBRACKET)) {
+        Token open = parser->previous;
+        parse_type(parser);
+        expect(parser, TOKEN_RBRACKET, "expected ']' after the list type");
+        Token close = parser->previous;
+        Token type = { TOKEN_IDENT, open.start, (int)(close.start + close.length - open.start), open.line };
+        return type;
+    }
+    expect(parser, TOKEN_IDENT, "expected a type");
+    return parser->previous;
+}
+
 static Block parse_block(Parser *parser) {
     Block block = { NULL, 0 };
     int capacity = 0;
@@ -319,8 +353,7 @@ static Stmt *parse_let(Parser *parser, int is_var) {
     expect(parser, TOKEN_IDENT, "expected a name after 'let' or 'var'");
     stmt->name = parser->previous;
     if (match(parser, TOKEN_COLON)) {
-        expect(parser, TOKEN_IDENT, "expected a type after ':'");
-        stmt->type = parser->previous;
+        stmt->type = parse_type(parser);
         stmt->has_type = 1;
     }
     expect(parser, TOKEN_EQUAL, "expected '=' after the name");
@@ -353,8 +386,9 @@ static Stmt *parse_for(Parser *parser) {
     stmt->name = parser->previous;
     expect(parser, TOKEN_IN, "expected 'in'");
     stmt->from = parse_expr(parser);
-    expect(parser, TOKEN_TO, "expected 'to'");
-    stmt->to = parse_expr(parser);
+    if (match(parser, TOKEN_TO)) {
+        stmt->to = parse_expr(parser);
+    }
     stmt->body = parse_block(parser);
     return stmt;
 }
@@ -387,7 +421,7 @@ static Stmt *parse_stmt(Parser *parser) {
 
     if (match(parser, TOKEN_EQUAL)) {
         Stmt *stmt = new_stmt(parser, STMT_ASSIGN);
-        if (expr->kind == EXPR_FIELD) {
+        if (expr->kind == EXPR_FIELD || expr->kind == EXPR_INDEX) {
             stmt->target = expr;
         } else if (expr->kind != EXPR_NAME) {
             error_at(parser, parser->previous, "can only assign to a name or a field");
@@ -414,8 +448,7 @@ static void parse_struct(Parser *parser, StructDecl *decl) {
         expect(parser, TOKEN_IDENT, "expected a field name");
         field->name = parser->previous;
         expect(parser, TOKEN_COLON, "expected ':' and a type after the field name");
-        expect(parser, TOKEN_IDENT, "expected a type");
-        field->type = parser->previous;
+        field->type = parse_type(parser);
         match(parser, TOKEN_COMMA);
         if (parser->panic) break;
     }
@@ -435,15 +468,13 @@ static void parse_fn(Parser *parser, FnDecl *fn) {
             expect(parser, TOKEN_IDENT, "expected a parameter name");
             param->name = parser->previous;
             expect(parser, TOKEN_COLON, "expected ':' and a type after the parameter name");
-            expect(parser, TOKEN_IDENT, "expected a type");
-            param->type = parser->previous;
+            param->type = parse_type(parser);
         } while (match(parser, TOKEN_COMMA));
     }
     expect(parser, TOKEN_RPAREN, "expected ')' after the parameters");
 
     if (match(parser, TOKEN_COLON)) {
-        expect(parser, TOKEN_IDENT, "expected a return type after ':'");
-        fn->return_type = parser->previous;
+        fn->return_type = parse_type(parser);
         fn->has_return_type = 1;
     }
 

@@ -48,6 +48,8 @@ static const char *kind_names[] = {
     [TOKEN_RPAREN] = "RPAREN",
     [TOKEN_LBRACE] = "LBRACE",
     [TOKEN_RBRACE] = "RBRACE",
+    [TOKEN_LBRACKET] = "LBRACKET",
+    [TOKEN_RBRACKET] = "RBRACKET",
     [TOKEN_COMMA] = "COMMA",
     [TOKEN_DOT] = "DOT",
     [TOKEN_COLON] = "COLON",
@@ -164,6 +166,8 @@ Token lexer_next(Lexer *lexer) {
         case ')': return make_token(lexer, TOKEN_RPAREN, 1);
         case '{': return make_token(lexer, TOKEN_LBRACE, 1);
         case '}': return make_token(lexer, TOKEN_RBRACE, 1);
+        case '[': return make_token(lexer, TOKEN_LBRACKET, 1);
+        case ']': return make_token(lexer, TOKEN_RBRACKET, 1);
         case ',': return make_token(lexer, TOKEN_COMMA, 1);
         case '.': return make_token(lexer, TOKEN_DOT, 1);
         case ':': return make_token(lexer, TOKEN_COLON, 1);

@@ -49,6 +49,21 @@ static void print_expr(const Expr *expr) {
             }
             printf(")");
             break;
+        case EXPR_LIST:
+            printf("[");
+            for (int i = 0; i < expr->arg_count; i++) {
+                if (i > 0) printf(" ");
+                print_expr(expr->args[i]);
+            }
+            printf("]");
+            break;
+        case EXPR_INDEX:
+            printf("(index ");
+            print_expr(expr->left);
+            printf(" ");
+            print_expr(expr->right);
+            printf(")");
+            break;
         case EXPR_INTERP:
             printf("(text");
             for (int i = 0; i < expr->arg_count; i++) {
@@ -117,8 +132,10 @@ static void print_stmt(const Stmt *stmt, int depth) {
         case STMT_FOR:
             printf("for %.*s in ", stmt->name.length, stmt->name.start);
             print_expr(stmt->from);
-            printf(" to ");
-            print_expr(stmt->to);
+            if (stmt->to != NULL) {
+                printf(" to ");
+                print_expr(stmt->to);
+            }
             printf("\n");
             print_block(&stmt->body, depth + 1);
             break;

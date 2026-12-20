@@ -1,0 +1,13 @@
+tests/list_errors.jabu:3: error: 'xs' cannot change, declare it with 'var' instead of 'let'
+tests/list_errors.jabu:4: error: an empty list needs a type, like 'var e: [int] = []'
+tests/list_errors.jabu:5: error: all items of a list must have the same type, expected int but got str
+tests/list_errors.jabu:7: error: expected int but got str
+tests/list_errors.jabu:8: error: a list index must be an int, got str
+tests/list_errors.jabu:9: error: only lists can be indexed with [], got int
+tests/list_errors.jabu:10: error: [int] has no 'size'
+tests/list_errors.jabu:11: error: 'length' is not a function, use it without ()
+tests/list_errors.jabu:12: error: cannot compare [int] with == yet
+tests/list_errors.jabu:13: error: 'for ... in' needs a list or a range like '1 to 10', got int
+tests/list_errors.jabu:16: error: expected [bool] but got [int]
+tests/list_errors.jabu:18: error: expected [int] but got [str]
+tests/list_errors.jabu:19: error: cannot tell the type of this list from its first item
