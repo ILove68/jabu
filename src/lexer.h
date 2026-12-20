@@ -26,6 +26,7 @@ typedef enum {
     TOKEN_LBRACE,
     TOKEN_RBRACE,
     TOKEN_COMMA,
+    TOKEN_DOT,
     TOKEN_COLON,
 
     TOKEN_PLUS,

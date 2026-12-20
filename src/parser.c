@@ -10,6 +10,7 @@ typedef struct {
     Token previous;
     int had_error;
     int panic;
+    int in_text;
 } Parser;
 
 static void error_at(Parser *parser, Token token, const char *message) {
@@ -19,7 +20,7 @@ static void error_at(Parser *parser, Token token, const char *message) {
 
     fprintf(stderr, "%s:%d: error: %s", parser->path, token.line, message);
     if (token.kind == TOKEN_EOF) {
-        fprintf(stderr, " at end of file\n");
+        fprintf(stderr, parser->in_text ? " inside '{}'\n" : " at end of file\n");
     } else {
         fprintf(stderr, " near '%.*s'\n", token.length, token.start);
     }
@@ -77,9 +78,85 @@ static Stmt *new_stmt(Parser *parser, StmtKind kind) {
 
 static Expr *parse_expr(Parser *parser);
 
+static void add_part(Parser *parser, Expr *interp, int *capacity, Expr *part) {
+    interp->args = grow(parser, interp->args, interp->arg_count, capacity, sizeof(Expr *));
+    interp->args[interp->arg_count++] = part;
+}
+
+static void add_piece(Parser *parser, Expr *interp, int *capacity, Token literal, const char *start, const char *end) {
+    if (end <= start) return;
+    Token token = { TOKEN_STRING, start, (int)(end - start), literal.line };
+    Expr *piece = new_expr(parser, EXPR_STRING, token);
+    piece->is_piece = 1;
+    add_part(parser, interp, capacity, piece);
+}
+
+static Expr *parse_inner(Parser *parser, Token literal, const char *start, const char *end) {
+    size_t length = (size_t)(end - start);
+    char *copy = arena_alloc(parser->arena, length + 1);
+    memcpy(copy, start, length);
+    copy[length] = '\0';
+
+    Parser inner;
+    memset(&inner, 0, sizeof(inner));
+    inner.arena = parser->arena;
+    inner.path = parser->path;
+    inner.in_text = 1;
+    lexer_init(&inner.lexer, copy);
+    inner.lexer.line = literal.line;
+    advance(&inner);
+
+    Expr *expr;
+    if (check(&inner, TOKEN_EOF)) {
+        error_at(parser, literal, "empty '{}' in text");
+        expr = new_expr(parser, EXPR_STRING, literal);
+    } else {
+        expr = parse_expr(&inner);
+        if (!check(&inner, TOKEN_EOF)) {
+            error_at(&inner, inner.current, "unexpected text inside '{}'");
+        }
+    }
+
+    if (inner.had_error) parser->had_error = 1;
+    return expr;
+}
+
+static Expr *parse_string(Parser *parser) {
+    Token literal = parser->previous;
+    const char *p = literal.start + 1;
+    const char *end = literal.start + literal.length - 1;
+
+    if (memchr(p, '{', (size_t)(end - p)) == NULL) {
+        return new_expr(parser, EXPR_STRING, literal);
+    }
+
+    Expr *interp = new_expr(parser, EXPR_INTERP, literal);
+    int capacity = 0;
+    const char *piece = p;
+
+    while (p < end) {
+        if (*p != '{') {
+            p++;
+            continue;
+        }
+        const char *close = p + 1;
+        while (close < end && *close != '}') close++;
+        if (close == end) {
+            error_at(parser, literal, "missing '}' in text");
+            return interp;
+        }
+        add_piece(parser, interp, &capacity, literal, piece, p);
+        add_part(parser, interp, &capacity, parse_inner(parser, literal, p + 1, close));
+        p = close + 1;
+        piece = p;
+    }
+    add_piece(parser, interp, &capacity, literal, piece, end);
+    return interp;
+}
+
 static Expr *parse_primary(Parser *parser) {
     if (match(parser, TOKEN_INT)) return new_expr(parser, EXPR_INT, parser->previous);
-    if (match(parser, TOKEN_STRING)) return new_expr(parser, EXPR_STRING, parser->previous);
+    if (match(parser, TOKEN_STRING)) return parse_string(parser);
     if (match(parser, TOKEN_TRUE) || match(parser, TOKEN_FALSE)) return new_expr(parser, EXPR_BOOL, parser->previous);
     if (match(parser, TOKEN_IDENT)) return new_expr(parser, EXPR_NAME, parser->previous);
 
@@ -97,7 +174,15 @@ static Expr *parse_primary(Parser *parser) {
 static Expr *parse_call(Parser *parser) {
     Expr *expr = parse_primary(parser);
 
-    while (match(parser, TOKEN_LPAREN)) {
+    for (;;) {
+        if (match(parser, TOKEN_DOT)) {
+            expect(parser, TOKEN_IDENT, "expected a name after '.'");
+            Expr *field = new_expr(parser, EXPR_FIELD, parser->previous);
+            field->left = expr;
+            expr = field;
+            continue;
+        }
+        if (!match(parser, TOKEN_LPAREN)) break;
         Expr *call = new_expr(parser, EXPR_CALL, parser->previous);
         call->left = expr;
         int capacity = 0;

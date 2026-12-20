@@ -1,0 +1,20 @@
+fn main() {
+    let name = input("Qual seu nome? ").trim()
+    let greeting = "Olá, " + name + "!"
+    print(greeting)
+    print("Seu nome tem {name.length} letras e {name.bytes} bytes")
+    print("Em maiúsculas: {name.upper()}")
+    print("Em minúsculas: {name.lower()}")
+
+    if name.has("ô") {
+        print("Tem acento circunflexo!")
+    }
+
+    let wave = "oi 👋"
+    print("'{wave}' tem {wave.length} letras")
+    print("2 + 3 = {2 + 3}, dobro de 21 = {double(21)}, maior? {10 > 3}")
+}
+
+fn double(x: int): int {
+    return x * 2
+}

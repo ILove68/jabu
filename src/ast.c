@@ -3,8 +3,14 @@
 
 static void print_expr(const Expr *expr) {
     switch (expr->kind) {
-        case EXPR_INT:
         case EXPR_STRING:
+            if (expr->is_piece) {
+                printf("\"%.*s\"", expr->token.length, expr->token.start);
+            } else {
+                printf("%.*s", expr->token.length, expr->token.start);
+            }
+            break;
+        case EXPR_INT:
         case EXPR_BOOL:
         case EXPR_NAME:
             printf("%.*s", expr->token.length, expr->token.start);
@@ -24,6 +30,19 @@ static void print_expr(const Expr *expr) {
         case EXPR_CALL:
             printf("(call ");
             print_expr(expr->left);
+            for (int i = 0; i < expr->arg_count; i++) {
+                printf(" ");
+                print_expr(expr->args[i]);
+            }
+            printf(")");
+            break;
+        case EXPR_FIELD:
+            printf("(. ");
+            print_expr(expr->left);
+            printf(" %.*s)", expr->token.length, expr->token.start);
+            break;
+        case EXPR_INTERP:
+            printf("(text");
             for (int i = 0; i < expr->arg_count; i++) {
                 printf(" ");
                 print_expr(expr->args[i]);

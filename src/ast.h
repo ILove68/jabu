@@ -13,7 +13,9 @@ typedef enum {
     EXPR_NAME,
     EXPR_UNARY,
     EXPR_BINARY,
-    EXPR_CALL
+    EXPR_CALL,
+    EXPR_FIELD,
+    EXPR_INTERP
 } ExprKind;
 
 struct Expr {
@@ -23,6 +25,7 @@ struct Expr {
     Expr *right;
     Expr **args;
     int arg_count;
+    int is_piece;
 };
 
 typedef struct {
