@@ -1,4 +1,15 @@
-# Jabu
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-escuro.png">
+  <img alt="Jabu" src="assets/banner-claro.png" width="100%">
+</picture>
+
+[![Release](https://img.shields.io/github/v/release/jabulang/jabu?color=7A3CE0)](https://github.com/jabulang/jabu/releases)
+[![License](https://img.shields.io/github/license/jabulang/jabu?color=2BD67B)](LICENSE)
+[![Discord](https://img.shields.io/discord/1584264073011527691?color=B48CFF&label=discord)](https://discord.gg/EQHv5rhUmX)
+
+</div>
 
 **Native by nature.** A compiled programming language that is simple and fast.
 
@@ -73,6 +84,10 @@ See more in [examples](examples).
 make debug   # build with memory checks
 make test    # run the tests
 ```
+
+## Community
+
+Join the [Discord](https://discord.gg/EQHv5rhUmX) to ask questions and follow development.
 
 ## License
 
