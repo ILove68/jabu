@@ -142,6 +142,9 @@ Token lexer_next(Lexer *lexer) {
         while (lexer->current[length] != '"' && lexer->current[length] != '\0') {
             length++;
         }
+        if (lexer->current[length] == '\0') {
+            return make_token(lexer, TOKEN_ERROR, length);
+        }
         length++;
         return make_token(lexer, TOKEN_STRING, length);
     }
