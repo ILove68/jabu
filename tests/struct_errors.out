@@ -1,0 +1,5 @@
+tests/struct_errors.jabu:7: error: Point has no field 'z'
+tests/struct_errors.jabu:7: error: missing field 'y' in Point
+tests/struct_errors.jabu:8: error: missing field 'y' in Point
+tests/struct_errors.jabu:10: error: 'a' cannot change, declare it with 'var' instead of 'let'
+tests/struct_errors.jabu:11: error: Point has no field 'w'

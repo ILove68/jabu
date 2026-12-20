@@ -1,0 +1,37 @@
+struct Point {
+    x: int
+    y: int
+}
+
+struct User {
+    name: str
+    age: int
+    admin: bool
+    home: Point
+}
+
+fn main() {
+    var ana = User { name: "Ana", age: 20, admin: false, home: Point { x: 1, y: 2 } }
+    print(ana)
+    print(ana.name)
+    print("{ana.name} tem {ana.age} anos e mora em {ana.home}")
+
+    ana.age = ana.age + 1
+    ana.home.x = 10
+    print(ana.age)
+    print(ana.home.x)
+
+    let p = move(Point { x: 3, y: 4 }, 2)
+    print(p)
+    print(is_adult(ana))
+
+    if ana.age > 18 { print("adulta") }
+}
+
+fn move(p: Point, by: int): Point {
+    return Point { x: p.x + by, y: p.y + by }
+}
+
+fn is_adult(user: User): bool {
+    return user.age >= 18
+}

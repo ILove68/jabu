@@ -3,6 +3,14 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org). Before 1.0, any version may change the language.
 
+## [Unreleased]
+
+### Added
+
+- `struct` with fields of any type, created with `Name { field: value }`.
+- Reading and changing fields with `.`, including nested fields like `a.b.c = 1`.
+- `print` and `{}` show structs, like `Point { x: 1, y: 2 }`.
+
 ## [0.3.0] - 2026-12-20
 
 First public version.

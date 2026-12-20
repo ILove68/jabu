@@ -1,0 +1,27 @@
+struct Point {
+    x: int
+    y: int
+}
+
+struct Player {
+    name: str
+    life: int
+    position: Point
+}
+
+fn main() {
+    var player = Player {
+        name: "Vini",
+        life: 100,
+        position: Point { x: 0, y: 0 },
+    }
+    print(player)
+
+    player.position = walk(player.position, 3, 4)
+    player.life = player.life - 25
+    print("{player.name} foi para {player.position} e tem {player.life} de vida")
+}
+
+fn walk(from: Point, dx: int, dy: int): Point {
+    return Point { x: from.x + dx, y: from.y + dy }
+}

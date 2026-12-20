@@ -15,7 +15,8 @@ typedef enum {
     EXPR_BINARY,
     EXPR_CALL,
     EXPR_FIELD,
-    EXPR_INTERP
+    EXPR_INTERP,
+    EXPR_STRUCT
 } ExprKind;
 
 struct Expr {
@@ -25,6 +26,7 @@ struct Expr {
     Expr *right;
     Expr **args;
     int arg_count;
+    Token *names;
     int is_piece;
 };
 
@@ -49,6 +51,7 @@ struct Stmt {
     StmtKind kind;
     int line;
     Token name;
+    Expr *target;
     Token type;
     int has_type;
     int is_var;
@@ -75,8 +78,16 @@ typedef struct {
 } FnDecl;
 
 typedef struct {
+    Token name;
+    Param *fields;
+    int field_count;
+} StructDecl;
+
+typedef struct {
     FnDecl *fns;
     int fn_count;
+    StructDecl *structs;
+    int struct_count;
 } Program;
 
 void ast_print(const Program *program);

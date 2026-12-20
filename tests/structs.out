@@ -1,0 +1,8 @@
+User { name: "Ana", age: 20, admin: false, home: Point { x: 1, y: 2 } }
+Ana
+Ana tem 20 anos e mora em Point { x: 1, y: 2 }
+21
+10
+Point { x: 5, y: 6 }
+true
+adulta

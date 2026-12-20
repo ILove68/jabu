@@ -154,11 +154,50 @@ static Expr *parse_string(Parser *parser) {
     return interp;
 }
 
+static int starts_struct_literal(Parser *parser) {
+    Token name = parser->previous;
+    if (name.length == 0 || name.start[0] < 'A' || name.start[0] > 'Z') return 0;
+    if (!check(parser, TOKEN_LBRACE)) return 0;
+
+    Lexer peek = parser->lexer;
+    Token first = lexer_next(&peek);
+    if (first.kind == TOKEN_RBRACE) return 1;
+    Token second = lexer_next(&peek);
+    return first.kind == TOKEN_IDENT && second.kind == TOKEN_COLON;
+}
+
+static Expr *parse_struct_literal(Parser *parser) {
+    Expr *expr = new_expr(parser, EXPR_STRUCT, parser->previous);
+    int capacity = 0;
+    int name_capacity = 0;
+
+    expect(parser, TOKEN_LBRACE, "expected '{'");
+    while (!check(parser, TOKEN_RBRACE) && !check(parser, TOKEN_EOF)) {
+        expect(parser, TOKEN_IDENT, "expected a field name");
+        Token name = parser->previous;
+        expect(parser, TOKEN_COLON, "expected ':' after the field name");
+        Expr *value = parse_expr(parser);
+
+        expr->names = grow(parser, expr->names, expr->arg_count, &name_capacity, sizeof(Token));
+        expr->names[expr->arg_count] = name;
+        expr->args = grow(parser, expr->args, expr->arg_count, &capacity, sizeof(Expr *));
+        expr->args[expr->arg_count++] = value;
+
+        if (!match(parser, TOKEN_COMMA)) break;
+        if (parser->panic) break;
+    }
+    expect(parser, TOKEN_RBRACE, "expected '}' after the fields");
+    return expr;
+}
+
 static Expr *parse_primary(Parser *parser) {
     if (match(parser, TOKEN_INT)) return new_expr(parser, EXPR_INT, parser->previous);
     if (match(parser, TOKEN_STRING)) return parse_string(parser);
     if (match(parser, TOKEN_TRUE) || match(parser, TOKEN_FALSE)) return new_expr(parser, EXPR_BOOL, parser->previous);
-    if (match(parser, TOKEN_IDENT)) return new_expr(parser, EXPR_NAME, parser->previous);
+    if (match(parser, TOKEN_IDENT)) {
+        if (starts_struct_literal(parser)) return parse_struct_literal(parser);
+        return new_expr(parser, EXPR_NAME, parser->previous);
+    }
 
     if (match(parser, TOKEN_LPAREN)) {
         Expr *inner = parse_expr(parser);
@@ -348,8 +387,10 @@ static Stmt *parse_stmt(Parser *parser) {
 
     if (match(parser, TOKEN_EQUAL)) {
         Stmt *stmt = new_stmt(parser, STMT_ASSIGN);
-        if (expr->kind != EXPR_NAME) {
-            error_at(parser, parser->previous, "can only assign to a name");
+        if (expr->kind == EXPR_FIELD) {
+            stmt->target = expr;
+        } else if (expr->kind != EXPR_NAME) {
+            error_at(parser, parser->previous, "can only assign to a name or a field");
         }
         stmt->name = expr->token;
         stmt->value = parse_expr(parser);
@@ -359,6 +400,26 @@ static Stmt *parse_stmt(Parser *parser) {
     Stmt *stmt = new_stmt(parser, STMT_EXPR);
     stmt->value = expr;
     return stmt;
+}
+
+static void parse_struct(Parser *parser, StructDecl *decl) {
+    expect(parser, TOKEN_IDENT, "expected a struct name after 'struct'");
+    decl->name = parser->previous;
+    expect(parser, TOKEN_LBRACE, "expected '{' after the struct name");
+
+    int capacity = 0;
+    while (!check(parser, TOKEN_RBRACE) && !check(parser, TOKEN_EOF)) {
+        decl->fields = grow(parser, decl->fields, decl->field_count, &capacity, sizeof(Param));
+        Param *field = &decl->fields[decl->field_count++];
+        expect(parser, TOKEN_IDENT, "expected a field name");
+        field->name = parser->previous;
+        expect(parser, TOKEN_COLON, "expected ':' and a type after the field name");
+        expect(parser, TOKEN_IDENT, "expected a type");
+        field->type = parser->previous;
+        match(parser, TOKEN_COMMA);
+        if (parser->panic) break;
+    }
+    expect(parser, TOKEN_RBRACE, "expected '}' after the fields");
 }
 
 static void parse_fn(Parser *parser, FnDecl *fn) {
@@ -399,15 +460,21 @@ int parse_program(const char *source, const char *path, Arena *arena, Program *p
 
     program->fns = NULL;
     program->fn_count = 0;
+    program->structs = NULL;
+    program->struct_count = 0;
     int capacity = 0;
+    int struct_capacity = 0;
 
     while (!check(&parser, TOKEN_EOF)) {
         if (match(&parser, TOKEN_FN)) {
             program->fns = grow(&parser, program->fns, program->fn_count, &capacity, sizeof(FnDecl));
             parse_fn(&parser, &program->fns[program->fn_count++]);
+        } else if (match(&parser, TOKEN_STRUCT)) {
+            program->structs = grow(&parser, program->structs, program->struct_count, &struct_capacity, sizeof(StructDecl));
+            parse_struct(&parser, &program->structs[program->struct_count++]);
         } else {
-            error_at(&parser, parser.current, "expected 'fn'");
-            while (!check(&parser, TOKEN_FN) && !check(&parser, TOKEN_EOF)) {
+            error_at(&parser, parser.current, "expected 'fn' or 'struct'");
+            while (!check(&parser, TOKEN_FN) && !check(&parser, TOKEN_STRUCT) && !check(&parser, TOKEN_EOF)) {
                 advance(&parser);
             }
         }

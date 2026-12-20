@@ -3,6 +3,7 @@
 
 typedef enum {
     TOKEN_FN,
+    TOKEN_STRUCT,
     TOKEN_LET,
     TOKEN_VAR,
     TOKEN_IF,

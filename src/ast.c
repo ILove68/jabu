@@ -41,6 +41,14 @@ static void print_expr(const Expr *expr) {
             print_expr(expr->left);
             printf(" %.*s)", expr->token.length, expr->token.start);
             break;
+        case EXPR_STRUCT:
+            printf("(%.*s", expr->token.length, expr->token.start);
+            for (int i = 0; i < expr->arg_count; i++) {
+                printf(" %.*s:", expr->names[i].length, expr->names[i].start);
+                print_expr(expr->args[i]);
+            }
+            printf(")");
+            break;
         case EXPR_INTERP:
             printf("(text");
             for (int i = 0; i < expr->arg_count; i++) {
@@ -73,7 +81,13 @@ static void print_stmt(const Stmt *stmt, int depth) {
             printf("\n");
             break;
         case STMT_ASSIGN:
-            printf("set %.*s = ", stmt->name.length, stmt->name.start);
+            printf("set ");
+            if (stmt->target != NULL) {
+                print_expr(stmt->target);
+            } else {
+                printf("%.*s", stmt->name.length, stmt->name.start);
+            }
+            printf(" = ");
             print_expr(stmt->value);
             printf("\n");
             break;
@@ -130,6 +144,14 @@ static void print_block(const Block *block, int depth) {
 }
 
 void ast_print(const Program *program) {
+    for (int i = 0; i < program->struct_count; i++) {
+        const StructDecl *decl = &program->structs[i];
+        printf("struct %.*s\n", decl->name.length, decl->name.start);
+        for (int f = 0; f < decl->field_count; f++) {
+            printf("    %.*s: %.*s\n", decl->fields[f].name.length, decl->fields[f].name.start,
+                   decl->fields[f].type.length, decl->fields[f].type.start);
+        }
+    }
     for (int i = 0; i < program->fn_count; i++) {
         const FnDecl *fn = &program->fns[i];
         printf("fn %.*s(", fn->name.length, fn->name.start);
