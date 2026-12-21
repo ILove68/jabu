@@ -11,6 +11,12 @@ Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add th
   answers `"timeout"`, so a program can do other things (like a heartbeat) while it waits. Pings are
   answered by themselves. On Linux and Termux, `wss://` uses the system OpenSSL; on Windows, WinHTTP.
 
+### Fixed
+
+- On Windows with the bundled TinyCC, programs that used `std/http` or `std/json` failed with
+  `undefined symbol 'strtoull'`: msvcrt.dll does not have `strtoll`/`strtoull`, so Jabu now uses
+  `_strtoi64`/`_strtoui64` there. Thanks to 0xviny (#1).
+
 ## [1.1.0] - 2026-12-21
 
 ### Added
