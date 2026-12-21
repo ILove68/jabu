@@ -8,6 +8,7 @@ PREFIX  ?= /usr/local
 DIST    := jabu-$(VERSION)-linux-x86_64
 WIN_CC  ?= x86_64-w64-mingw32-gcc
 WIN_DIST := jabu-$(VERSION)-windows-x86_64
+TCC_URL := https://download.savannah.gnu.org/releases/tinycc/tcc-0.9.27-win64-bin.zip
 
 .PHONY: all debug test install uninstall dist dist-windows clean
 
@@ -53,7 +54,13 @@ dist-windows: $(SOURCES) $(HEADERS)
 	@mkdir -p build/$(WIN_DIST)
 	$(WIN_CC) $(CFLAGS) -O2 -static $(SOURCES) -o build/$(WIN_DIST)/jabu.exe
 	cp README.md LICENSE CHANGELOG.md build/$(WIN_DIST)/
-	cp -r examples build/$(WIN_DIST)/
+	cp -r examples licenses build/$(WIN_DIST)/
+	@test -f build/tcc-win64.zip || curl -fL -o build/tcc-win64.zip $(TCC_URL)
+	rm -rf build/tcc-extract build/$(WIN_DIST)/tcc
+	mkdir -p build/tcc-extract
+	unzip -q build/tcc-win64.zip -d build/tcc-extract
+	cp -r "$$(dirname "$$(find build/tcc-extract -name tcc.exe | head -1)")" build/$(WIN_DIST)/tcc
+	@test -f build/$(WIN_DIST)/tcc/tcc.exe || (echo "error: tcc.exe was not found in the TinyCC download" && exit 1)
 	cd build && rm -f $(WIN_DIST).zip && zip -qr $(WIN_DIST).zip $(WIN_DIST)
 	@echo "created build/$(WIN_DIST).zip"
 

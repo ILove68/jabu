@@ -7,8 +7,10 @@ Jabu follows [Semantic Versioning](https://semver.org). Before 1.0, any version 
 
 ### Added
 
-- Windows support: `jabu.exe` runs in PowerShell and builds `.exe` programs with a MinGW `gcc`.
-- `JABU_CC` chooses which C compiler Jabu uses.
+- Windows support: `jabu.exe` runs in PowerShell and builds `.exe` programs.
+- The Windows download comes with TinyCC, so nothing else needs to be installed.
+- Jabu finds a C compiler by itself: `JABU_CC`, then `gcc` or `cc`, then the TinyCC next to `jabu`.
+- Overflow checks no longer depend on `gcc`, so any C compiler works.
 - Text with accents shows correctly in the Windows terminal.
 
 ## [0.4.0] - 2026-12-20

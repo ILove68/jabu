@@ -835,12 +835,15 @@ static void emit_expr(Gen *gen, const Expr *expr) {
         case EXPR_LIST: {
             Type type = check_expr(gen, expr);
             Type elem = elem_of(type);
-            fprintf(gen->out, "%s(%d, (%s[]){ ", list_name(type, "from_"), expr->arg_count, c_type(elem));
             for (int i = 0; i < expr->arg_count; i++) {
-                if (i > 0) fprintf(gen->out, ", ");
-                emit_value(gen, expr->args[i], elem);
+                fprintf(gen->out, "%s(", list_name(type, "with_"));
             }
-            fprintf(gen->out, " })");
+            fprintf(gen->out, "((%s){ 0 })", c_type(type));
+            for (int i = 0; i < expr->arg_count; i++) {
+                fprintf(gen->out, ", ");
+                emit_value(gen, expr->args[i], elem);
+                fprintf(gen->out, ")");
+            }
             break;
         }
         case EXPR_INDEX:
@@ -1128,7 +1131,8 @@ static void emit_signature(Gen *gen, const FnDecl *fn) {
 
 static const char *runtime[] = {
     "#ifdef _WIN32\n",
-    "#include <windows.h>\n",
+    "int SetConsoleOutputCP(unsigned int code_page);\n",
+    "int SetConsoleCP(unsigned int code_page);\n",
     "#endif\n",
     "#include <stdarg.h>\n",
     "#include <stdbool.h>\n",
@@ -1142,9 +1146,24 @@ static const char *runtime[] = {
     "    fprintf(stderr, \"panic: %s\\n\", message);\n",
     "    exit(101);\n",
     "}\n",
-    "static inline int64_t jabu_add(int64_t a, int64_t b) { int64_t r; if (__builtin_add_overflow(a, b, &r)) jabu_panic(\"number too big (overflow)\"); return r; }\n",
-    "static inline int64_t jabu_sub(int64_t a, int64_t b) { int64_t r; if (__builtin_sub_overflow(a, b, &r)) jabu_panic(\"number too big (overflow)\"); return r; }\n",
-    "static inline int64_t jabu_mul(int64_t a, int64_t b) { int64_t r; if (__builtin_mul_overflow(a, b, &r)) jabu_panic(\"number too big (overflow)\"); return r; }\n",
+    "static inline void jabu_overflow(void) { jabu_panic(\"number too big (overflow)\"); }\n",
+    "static inline int64_t jabu_add(int64_t a, int64_t b) {\n",
+    "    if ((b > 0 && a > INT64_MAX - b) || (b < 0 && a < INT64_MIN - b)) jabu_overflow();\n",
+    "    return a + b;\n",
+    "}\n",
+    "static inline int64_t jabu_sub(int64_t a, int64_t b) {\n",
+    "    if ((b < 0 && a > INT64_MAX + b) || (b > 0 && a < INT64_MIN + b)) jabu_overflow();\n",
+    "    return a - b;\n",
+    "}\n",
+    "static inline int64_t jabu_mul(int64_t a, int64_t b) {\n",
+    "    if (a == 0 || b == 0) return 0;\n",
+    "    if (a > 0) {\n",
+    "        if (b > 0 ? a > INT64_MAX / b : b < INT64_MIN / a) jabu_overflow();\n",
+    "    } else {\n",
+    "        if (b > 0 ? a < INT64_MIN / b : b < INT64_MAX / a) jabu_overflow();\n",
+    "    }\n",
+    "    return a * b;\n",
+    "}\n",
     "static inline int64_t jabu_div(int64_t a, int64_t b) { if (b == 0) jabu_panic(\"division by zero\"); if (a == INT64_MIN && b == -1) jabu_panic(\"number too big (overflow)\"); return a / b; }\n",
     "static inline void jabu_check_index(int64_t i, int64_t length) {\n"
     "    if (i < 0 || i >= length) {\n"
@@ -1362,7 +1381,7 @@ static void emit_list_prototypes(Gen *gen, Type list) {
     fprintf(out, "static %s %s(%s list, int64_t i);\n", e, list_name(list, "get_"), l);
     fprintf(out, "static %s %s(%s *list, int64_t i);\n", e, list_name(list, "remove_"), l);
     fprintf(out, "static void %s(%s *list);\n", list_name(list, "clear_"), l);
-    fprintf(out, "static %s %s(int64_t count, %s *values);\n", l, list_name(list, "from_"), e);
+    fprintf(out, "static %s %s(%s list, %s value);\n", l, list_name(list, "with_"), l, e);
     fprintf(out, "static %s %s(%s list);\n", l, list_name(list, "copy_"), l);
     fprintf(out, "static const char *%s(%s list);\n", list_name(list, "str_"), l);
     if (list_has_equality(list)) {
@@ -1399,10 +1418,8 @@ static void emit_list_functions(Gen *gen, Type list) {
 
     fprintf(out, "static void %s(%s *list) {\n    list->length = 0;\n}\n\n", list_name(list, "clear_"), l);
 
-    fprintf(out, "static %s %s(int64_t count, %s *values) {\n", l, list_name(list, "from_"), e);
-    fprintf(out, "    %s list = { 0 };\n", l);
-    fprintf(out, "    for (int64_t i = 0; i < count; i++) %s(&list, values[i]);\n", list_name(list, "add_"));
-    fprintf(out, "    return list;\n}\n\n");
+    fprintf(out, "static %s %s(%s list, %s value) {\n", l, list_name(list, "with_"), l, e);
+    fprintf(out, "    %s(&list, value);\n    return list;\n}\n\n", list_name(list, "add_"));
 
     fprintf(out, "static %s %s(%s list) {\n", l, list_name(list, "copy_"), l);
     fprintf(out, "    %s result = { 0 };\n", l);
@@ -1562,6 +1579,6 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
 
     emit_functions(&gen);
 
-    fprintf(out, "int main(void) {\n#ifdef _WIN32\n    SetConsoleOutputCP(CP_UTF8);\n    SetConsoleCP(CP_UTF8);\n#endif\n    f_main();\n    return 0;\n}\n");
+    fprintf(out, "int main(void) {\n#ifdef _WIN32\n    SetConsoleOutputCP(65001);\n    SetConsoleCP(65001);\n#endif\n    f_main();\n    return 0;\n}\n");
     return !gen.had_error;
 }

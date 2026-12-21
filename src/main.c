@@ -12,13 +12,16 @@
 #ifdef _WIN32
 #include <direct.h>
 #include <process.h>
+#include <windows.h>
 #define EXE_SUFFIX ".exe"
-#define DEFAULT_CC "gcc"
+#define PATH_SEPARATOR ';'
+#define DIR_SEPARATOR "\\"
 #else
 #include <sys/wait.h>
 #include <unistd.h>
 #define EXE_SUFFIX ""
-#define DEFAULT_CC "cc"
+#define PATH_SEPARATOR ':'
+#define DIR_SEPARATOR "/"
 #endif
 
 #include "arena.h"
@@ -109,6 +112,67 @@ static int make_folder(const char *path) {
 #endif
 }
 
+static int file_exists(const char *path) {
+    FILE *file = fopen(path, "rb");
+    if (file == NULL) return 0;
+    fclose(file);
+    return 1;
+}
+
+static int find_in_path(const char *name, char *out, size_t size) {
+    const char *path = getenv("PATH");
+    if (path == NULL) return 0;
+
+    while (*path != '\0') {
+        const char *end = strchr(path, PATH_SEPARATOR);
+        size_t length = end != NULL ? (size_t)(end - path) : strlen(path);
+        if (length > 0 && length < 400) {
+            snprintf(out, size, "%.*s" DIR_SEPARATOR "%s" EXE_SUFFIX, (int)length, path, name);
+            if (file_exists(out)) return 1;
+        }
+        if (end == NULL) break;
+        path = end + 1;
+    }
+    return 0;
+}
+
+static int own_folder(char *out, size_t size) {
+#ifdef _WIN32
+    DWORD length = GetModuleFileNameA(NULL, out, (DWORD)size);
+    if (length == 0 || length >= size) return 0;
+#else
+    ssize_t length = readlink("/proc/self/exe", out, size - 1);
+    if (length <= 0) return 0;
+    out[length] = '\0';
+#endif
+    char *last = NULL;
+    for (char *p = out; *p != '\0'; p++) {
+        if (*p == '/' || *p == '\\') last = p;
+    }
+    if (last == NULL) return 0;
+    *last = '\0';
+    return 1;
+}
+
+static int choose_compiler(char *out, size_t size) {
+    const char *chosen = getenv("JABU_CC");
+    if (chosen != NULL && chosen[0] != '\0') {
+        snprintf(out, size, "%s", chosen);
+        return 1;
+    }
+
+    if (find_in_path("gcc", out, size)) return 1;
+    if (find_in_path("cc", out, size)) return 1;
+
+    char folder[512];
+    if (own_folder(folder, sizeof(folder))) {
+        snprintf(out, size, "%s" DIR_SEPARATOR "tcc" DIR_SEPARATOR "tcc" EXE_SUFFIX, folder);
+        if (file_exists(out)) return 1;
+    }
+    if (find_in_path("tcc", out, size)) return 1;
+    return 0;
+}
+
 static void program_name(const char *path, char *name, size_t size) {
     const char *base = path;
     for (const char *p = path; *p != '\0'; p++) {
@@ -151,15 +215,21 @@ static int build(const Program *program, const char *path, char *binary, size_t 
     fclose(out);
     if (!ok) return 0;
 
-    char compiler[256];
-    const char *chosen = getenv("JABU_CC");
-    snprintf(compiler, sizeof(compiler), "%s", chosen != NULL && chosen[0] != '\0' ? chosen : DEFAULT_CC);
+    char compiler[1024];
+    if (!choose_compiler(compiler, sizeof(compiler))) {
+#ifdef _WIN32
+        fprintf(stderr, "error: no C compiler found. Keep the 'tcc' folder next to jabu.exe, or install gcc\n");
+#else
+        fprintf(stderr, "error: no C compiler found. Install one with 'sudo apt install build-essential'\n");
+#endif
+        return 0;
+    }
 
     char *const cc[] = {
         compiler, "-std=c11", "-O2", "-w", "-o", binary, c_path, NULL
     };
     if (run_process(cc) != 0) {
-        fprintf(stderr, "error: the C compiler failed (is '%s' installed? set JABU_CC to use another one)\n", compiler);
+        fprintf(stderr, "error: the C compiler failed (%s)\n", compiler);
         return 0;
     }
     return 1;

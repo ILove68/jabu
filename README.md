@@ -44,17 +44,18 @@ fn double(x: int): int {
 
 ## Instalação
 
-A Jabu roda no Linux e no Windows (x86-64) e precisa de um compilador C, como o `gcc`.
+A Jabu roda no Windows e no Linux (x86-64).
 
 ### Windows
 
-1. Instale o `gcc` pelo PowerShell: `winget install BrechtSanders.WinLibs.POSIX.UCRT`
-2. Baixe o `jabu-...-windows-x86_64.zip` em [Releases](https://github.com/jabulang/jabu/releases) e extraia.
-3. Rode `.\jabu.exe run examples\hello.jabu` dentro da pasta extraída.
+1. Baixe o `jabu-...-windows-x86_64.zip` em [Releases](https://github.com/jabulang/jabu/releases) e extraia.
+2. Rode `.\jabu.exe run examples\hello.jabu` dentro da pasta extraída.
+
+Não precisa instalar mais nada: o zip já traz um compilador C pequeno (TinyCC). Se você tiver o `gcc` instalado, a Jabu usa ele, e os programas ficam mais rápidos.
 
 ### Linux
 
-Baixe o `jabu-...-linux-x86_64.tar.gz` em [Releases](https://github.com/jabulang/jabu/releases), ou compile o código:
+Precisa de um compilador C, como o `gcc` (`sudo apt install build-essential`). Baixe o `jabu-...-linux-x86_64.tar.gz` em [Releases](https://github.com/jabulang/jabu/releases), ou compile o código:
 
 ```
 git clone https://github.com/jabulang/jabu.git

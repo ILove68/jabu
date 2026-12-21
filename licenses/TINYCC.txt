@@ -1,0 +1,10 @@
+The "tcc" folder in the Windows download contains the Tiny C Compiler (TinyCC) 0.9.27,
+by Fabrice Bellard and contributors. Jabu uses it to turn the generated C code into
+programs when no other C compiler is installed.
+
+TinyCC is a separate program, distributed unchanged, under the
+GNU Lesser General Public License, version 2.1:
+https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+
+Website: https://bellard.org/tcc/
+Source code: https://repo.or.cz/tinycc.git
