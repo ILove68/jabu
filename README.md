@@ -44,18 +44,31 @@ fn double(x: int): int {
 
 ## Instalação
 
-A Jabu roda no Windows e no Linux (x86-64).
+A Jabu roda no Windows e no Linux (x86-64). Mais detalhes em [jabu.vinipires.dev](https://jabu.vinipires.dev).
 
 ### Windows
 
-1. Baixe o `jabu-...-windows-x86_64.zip` em [Releases](https://github.com/jabulang/jabu/releases) e extraia.
-2. Rode `.\jabu.exe run examples\hello.jabu` dentro da pasta extraída.
+No PowerShell:
 
-Não precisa instalar mais nada: o zip já traz um compilador C pequeno (TinyCC). Se você tiver o `gcc` instalado, a Jabu usa ele, e os programas ficam mais rápidos.
+```
+irm https://jabu.vinipires.dev/install.ps1 | iex
+```
+
+Não precisa instalar mais nada: a Jabu já traz um compilador C pequeno (TinyCC). Se você tiver o `gcc` instalado, ela usa ele, e os programas ficam mais rápidos.
 
 ### Linux
 
-Precisa de um compilador C, como o `gcc` (`sudo apt install build-essential`). Baixe o `jabu-...-linux-x86_64.tar.gz` em [Releases](https://github.com/jabulang/jabu/releases), ou compile o código:
+No terminal:
+
+```
+curl -fsSL https://jabu.vinipires.dev/install.sh | sh
+```
+
+Precisa de um compilador C, como o `gcc` (`sudo apt install build-essential`).
+
+### Sem o instalador
+
+Baixe o arquivo do seu sistema em [Releases](https://github.com/jabulang/jabu/releases), ou compile o código:
 
 ```
 git clone https://github.com/jabulang/jabu.git
