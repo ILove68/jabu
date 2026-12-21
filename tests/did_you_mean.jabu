@@ -1,0 +1,32 @@
+import jabu/json
+import "./modules/dobro.jabu" as m
+
+struct Usuario {
+    nome: str
+    idade: int
+}
+
+fn somar(a: int, b: int): int {
+    return a + b
+}
+
+fn main() {
+    let nomes = ["ana", "bia"]
+    let texto = "olá"
+    let idades = {"ana": 20}
+    let ana = Usuario { nome: "Ana", idade: 20 }
+    let quantidade = 3
+    print(nomes.lenght)
+    print(texto.lenght)
+    print(texto.uper())
+    print(nomes.ad("x"))
+    print(idades.kyes())
+    print(ana.nmoe)
+    print(somr(1, 2))
+    print(quantidad)
+    prnt("oi")
+    print(json.prase("1"))
+    print(m.dobor(2))
+    let u: Usario = ana
+    print(xyzabc)
+}

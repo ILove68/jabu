@@ -28,6 +28,32 @@ Quando você cria uma struct, preenche todos os campos. Pra mudar um campo depoi
 
 O `print` mostra a struct inteira, o que ajuda muito quando você quer ver o que tem dentro.
 
+## Valor padrão
+
+Um campo pode ter um valor padrão, com `=`. Aí ele pode ficar de fora quando você cria a struct:
+
+```jabu
+struct Opcoes {
+    token: str
+    intents: [str] = ["Guilds"]
+    ativo: bool = true
+    tentativas: int = 3
+}
+
+fn conectar(opcoes: Opcoes) {
+    print("conectando com {opcoes.intents.length} intents, {opcoes.tentativas} tentativas")
+}
+
+fn main() {
+    conectar(Opcoes { token: "abc" })
+    conectar(Opcoes { token: "abc", intents: ["GuildMessages", "MessageContent"], tentativas: 5 })
+}
+```
+
+É o jeito de fazer uma função que recebe configurações: cada campo tem o seu tipo, então dá pra juntar texto, lista e `bool` na mesma struct, e quem usa só passa o que quer mudar. Se errar o nome de um campo, a Jabu avisa e já sugere o certo.
+
+O valor padrão é calculado de novo toda vez que a struct é criada, então uma lista padrão nunca é dividida entre duas structs.
+
 ## Funções que recebem e devolvem structs
 
 ```jabu

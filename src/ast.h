@@ -81,6 +81,7 @@ struct Stmt {
 typedef struct {
     Token name;
     Token type;
+    Expr *value;   /* struct fields only: the default, as in "ativo: bool = true" (NULL when there is none) */
 } Param;
 
 typedef struct {

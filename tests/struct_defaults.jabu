@@ -1,0 +1,13 @@
+import "./libs/cliente.jabu": Opcoes, novo_cliente
+
+struct Ponto {
+    x: int = 0
+    y: int = 0
+}
+
+fn main() {
+    print(novo_cliente(Opcoes { token: "abc" }))
+    print(novo_cliente(Opcoes { token: "abc", intents: ["GuildMessages", "MessageContent"], prefixo: "?" }))
+    print(Ponto {})
+    print(Ponto { y: 5 })
+}

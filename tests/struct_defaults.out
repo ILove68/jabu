@@ -1,0 +1,4 @@
+token=abc intents=Guilds ativo=true tentativas=3 prefixo=!
+token=abc intents=GuildMessages,MessageContent ativo=true tentativas=3 prefixo=?
+Ponto { x: 0, y: 0 }
+Ponto { x: 0, y: 5 }

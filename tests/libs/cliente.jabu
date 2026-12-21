@@ -1,0 +1,12 @@
+pub struct Opcoes {
+    token: str
+    intents: [str] = ["Guilds"]
+    ativo: bool = true
+    tentativas: int = 3
+    prefixo: str? = none
+}
+
+pub fn novo_cliente(opcoes: Opcoes): str {
+    let prefixo = opcoes.prefixo ?? "!"
+    return "token={opcoes.token} intents={opcoes.intents.join(",")} ativo={opcoes.ativo} tentativas={opcoes.tentativas} prefixo={prefixo}"
+}

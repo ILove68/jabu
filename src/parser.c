@@ -689,6 +689,7 @@ static void parse_struct(Parser *parser, StructDecl *decl) {
         field->name = parser->previous;
         expect(parser, TOKEN_COLON, "expected ':' and a type after the field name");
         field->type = parse_type(parser);
+        field->value = match(parser, TOKEN_EQUAL) ? parse_expr(parser) : NULL;
         match(parser, TOKEN_COMMA);
         if (parser->panic) break;
     }

@@ -1,2 +1,2 @@
-tests/import_errors.jabu:5: error: unknown function 'geometry.nothing'
+tests/import_errors.jabu:5: error: 'geometry' has no function 'nothing'
 tests/import_errors.jabu:6: error: expected int but got str

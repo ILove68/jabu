@@ -593,7 +593,10 @@ static void rename_module(Module *module) {
     }
     for (int i = 0; i < program->struct_count; i++) {
         StructDecl *decl = &program->structs[i];
-        for (int f = 0; f < decl->field_count; f++) decl->fields[f].type = rename_type(module, decl->fields[f].type);
+        for (int f = 0; f < decl->field_count; f++) {
+            decl->fields[f].type = rename_type(module, decl->fields[f].type);
+            rename_expr(module, decl->fields[f].value);
+        }
     }
 }
 

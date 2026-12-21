@@ -1,0 +1,13 @@
+tests/did_you_mean.jabu:19: error: [str] has no 'lenght'. Did you mean 'length'?
+tests/did_you_mean.jabu:20: error: str has no 'lenght'. Did you mean 'length'?
+tests/did_you_mean.jabu:21: error: str has no 'uper'. Did you mean 'upper'?
+tests/did_you_mean.jabu:22: error: [str] has no 'ad'. Did you mean 'add'?
+tests/did_you_mean.jabu:23: error: {str: int} has no 'kyes'. Did you mean 'keys'?
+tests/did_you_mean.jabu:24: error: Usuario has no field 'nmoe'. Did you mean 'nome'?
+tests/did_you_mean.jabu:25: error: unknown function 'somr'. Did you mean 'somar'?
+tests/did_you_mean.jabu:26: error: unknown name 'quantidad'. Did you mean 'quantidade'?
+tests/did_you_mean.jabu:27: error: unknown function 'prnt'. Did you mean 'print'?
+tests/did_you_mean.jabu:28: error: 'json' has no function 'prase'. Did you mean 'parse'?
+tests/did_you_mean.jabu:29: error: 'dobro' has no function 'dobor'. Did you mean 'dobro'?
+tests/did_you_mean.jabu:30: error: unknown type 'Usario'. Did you mean 'Usuario'?
+tests/did_you_mean.jabu:31: error: unknown name 'xyzabc'

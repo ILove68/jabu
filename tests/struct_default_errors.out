@@ -1,0 +1,1 @@
+tests/struct_default_errors.jabu:2: error: the default of 'nome' should be str but got int

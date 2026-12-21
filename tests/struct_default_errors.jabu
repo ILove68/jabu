@@ -1,0 +1,8 @@
+struct Config {
+    nome: str = 10
+    porta: int = 80
+}
+
+fn main() {
+    let c = Config { nome: "a", prota: 8080 }
+}

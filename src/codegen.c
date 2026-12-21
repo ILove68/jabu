@@ -399,6 +399,63 @@ static int same_name(Token a, Token b) {
     return a.length == b.length && memcmp(a.start, b.start, (size_t)a.length) == 0;
 }
 
+/* "Did you mean ...?": finds the known name closest to a misspelled one.
+   It counts the letters that must change, be added, be removed or swap places,
+   so "lenght" is 1 away from "length". Names too far away suggest nothing. */
+typedef struct {
+    char best[96];
+    int distance;
+} Hint;
+
+static int edit_distance(const char *a, int la, const char *b, int lb) {
+    if (la > 63 || lb > 63) return 99;
+    int d[64][64];
+    for (int i = 0; i <= la; i++) d[i][0] = i;
+    for (int j = 0; j <= lb; j++) d[0][j] = j;
+    for (int i = 1; i <= la; i++) {
+        for (int j = 1; j <= lb; j++) {
+            int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+            int best = d[i - 1][j] + 1;
+            if (d[i][j - 1] + 1 < best) best = d[i][j - 1] + 1;
+            if (d[i - 1][j - 1] + cost < best) best = d[i - 1][j - 1] + cost;
+            if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] && d[i - 2][j - 2] + 1 < best) {
+                best = d[i - 2][j - 2] + 1;
+            }
+            d[i][j] = best;
+        }
+    }
+    return d[la][lb];
+}
+
+static void hint_start(Hint *hint) {
+    hint->best[0] = '\0';
+    hint->distance = 99;
+}
+
+static void hint_add(Hint *hint, const char *wrong, int wrong_length, const char *name, int length) {
+    /* a one-letter name is close to every other letter, so it gets no hint */
+    if (wrong_length < 2 || length <= 0 || length >= (int)sizeof(hint->best) || name[0] == '_') return;
+    int distance = edit_distance(wrong, wrong_length, name, length);
+    int allowed = wrong_length <= 3 ? 1 : wrong_length <= 6 ? 2 : 3;
+    if (distance == 0 || distance > allowed || distance >= hint->distance) return;
+    hint->distance = distance;
+    memcpy(hint->best, name, (size_t)length);
+    hint->best[length] = '\0';
+}
+
+static void hint_add_list(Hint *hint, Token wrong, const char **names, int count) {
+    for (int i = 0; i < count; i++) hint_add(hint, wrong.start, wrong.length, names[i], (int)strlen(names[i]));
+}
+
+static char hint_buffer[128];
+
+/* ". Did you mean 'length'?" or "" when nothing is close */
+static const char *hint_text(const Hint *hint) {
+    if (hint->best[0] == '\0') return "";
+    snprintf(hint_buffer, sizeof(hint_buffer), ". Did you mean '%s'?", hint->best);
+    return hint_buffer;
+}
+
 static char name_buffer[2][256];
 
 static const char *text(Token token, int slot) {
@@ -553,7 +610,15 @@ static Type type_from_token(Gen *gen, Token token) {
     for (int i = 0; i < gen->program->struct_count; i++) {
         if (same_name(gen->program->structs[i].name, token)) return TYPE_STRUCT + i;
     }
-    error(gen, token.line, "unknown type '%s'%s", text(token, 0), "");
+    Hint hint;
+    hint_start(&hint);
+    static const char *basic_types[] = { "int", "bool", "str" };
+    hint_add_list(&hint, token, basic_types, 3);
+    for (int i = 0; i < gen->program->struct_count; i++) {
+        Token name = gen->program->structs[i].name;
+        if (memchr(name.start, '.', (size_t)name.length) == NULL) hint_add(&hint, token.start, token.length, name.start, name.length);
+    }
+    error(gen, token.line, "unknown type '%s'%s", text(token, 0), hint_text(&hint));
     return TYPE_ERROR;
 }
 
@@ -569,6 +634,51 @@ static const FnDecl *find_fn(Gen *gen, Token name) {
         if (same_name(gen->program->fns[i].name, name)) return &gen->program->fns[i];
     }
     return NULL;
+}
+
+/* A name or function that doesn't exist, with the closest one that does.
+   Functions from a module are stored as "std.json.parse", so "json.prase" is
+   compared only with the functions of that same module. */
+static void unknown_name(Gen *gen, int line, Token name, int is_call) {
+    const char *dot = NULL;
+    for (const char *p = name.start; p < name.start + name.length; p++) {
+        if (*p == '.') dot = p;
+    }
+    Hint hint;
+    hint_start(&hint);
+
+    if (dot != NULL) {
+        int prefix = (int)(dot - name.start) + 1;
+        const char *wrong = dot + 1;
+        int wrong_length = name.length - prefix;
+        for (int i = 0; i < gen->program->fn_count; i++) {
+            Token fn = gen->program->fns[i].name;
+            if (fn.length > prefix && memcmp(fn.start, name.start, (size_t)prefix) == 0 &&
+                memchr(fn.start + prefix, '.', (size_t)(fn.length - prefix)) == NULL) {
+                hint_add(&hint, wrong, wrong_length, fn.start + prefix, fn.length - prefix);
+            }
+        }
+        /* the module as the user knows it: "std.json." -> "json" */
+        const char *module = name.start;
+        for (const char *p = name.start; p < dot; p++) {
+            if (*p == '.') module = p + 1;
+        }
+        char what[200];
+        snprintf(what, sizeof(what), "'%.*s' has no function '%.*s'", (int)(dot - module), module, wrong_length, wrong);
+        error(gen, line, "%s%s", what, hint_text(&hint));
+        return;
+    }
+
+    static const char *builtins[] = { "print", "input" };
+    hint_add_list(&hint, name, builtins, 2);
+    for (int i = 0; i < gen->program->fn_count; i++) {
+        Token fn = gen->program->fns[i].name;
+        if (memchr(fn.start, '.', (size_t)fn.length) == NULL) hint_add(&hint, name.start, name.length, fn.start, fn.length);
+    }
+    for (int i = 0; i < gen->local_count; i++) {
+        hint_add(&hint, name.start, name.length, gen->locals[i].name.start, gen->locals[i].name.length);
+    }
+    error(gen, line, is_call ? "unknown function '%s'%s" : "unknown name '%s'%s", text(name, 0), hint_text(&hint));
 }
 
 /* The type of a function used as a value: fn dobro(x: int): int is fn(int): int. */
@@ -713,6 +823,31 @@ static int is_one_of(Token name, const char **list, int count) {
     return 0;
 }
 
+/* The closest field or method of str, a list or a map, for "Did you mean ...?" */
+static const char *member_hint(Type object, Token name) {
+    Hint hint;
+    hint_start(&hint);
+    static const char *length_only[] = { "length" };
+    if (is_map(object)) {
+        hint_add_list(&hint, name, length_only, 1);
+        hint_add_list(&hint, name, map_methods, 6);
+    } else if (is_list(object)) {
+        hint_add_list(&hint, name, length_only, 1);
+        hint_add_list(&hint, name, list_methods, 5);
+    } else if (object == TYPE_STR) {
+        hint_add_list(&hint, name, str_fields, 2);
+        hint_add_list(&hint, name, str_methods, STR_METHOD_COUNT);
+    }
+    return hint_text(&hint);
+}
+
+/* "[str] has no 'lenght'. Did you mean 'length'?" */
+static void no_member(Gen *gen, Type object, Token name) {
+    char what[160];
+    snprintf(what, sizeof(what), "%.60s has no '%.80s'", type_name(object), text(name, 0));
+    error(gen, name.line, "%s%s", what, member_hint(object, name));
+}
+
 static const Param *find_field(const StructDecl *decl, Token name) {
     for (int i = 0; i < decl->field_count; i++) {
         if (same_name(decl->fields[i].name, name)) return &decl->fields[i];
@@ -726,9 +861,17 @@ static Type check_field(Gen *gen, const Expr *expr) {
     Token name = expr->token;
 
     if (is_struct(object)) {
-        const Param *field = find_field(struct_of(object), name);
+        const StructDecl *decl = struct_of(object);
+        const Param *field = find_field(decl, name);
         if (field == NULL) {
-            error(gen, name.line, "%s has no field '%s'", type_name(object), text(name, 0));
+            Hint hint;
+            hint_start(&hint);
+            for (int i = 0; i < decl->field_count; i++) {
+                hint_add(&hint, name.start, name.length, decl->fields[i].name.start, decl->fields[i].name.length);
+            }
+            char what[160];
+            snprintf(what, sizeof(what), "%.60s has no field '%.80s'", type_name(object), text(name, 0));
+            error(gen, name.line, "%s%s", what, hint_text(&hint));
             return TYPE_ERROR;
         }
         return type_from_token(gen, field->type);
@@ -740,7 +883,7 @@ static Type check_field(Gen *gen, const Expr *expr) {
             error(gen, name.line, "'%s' is a function, call it with %s()", text(name, 0), text(name, 1));
             return TYPE_ERROR;
         }
-        error(gen, name.line, "%s has no '%s'", type_name(object), text(name, 0));
+        no_member(gen, object, name);
         return TYPE_ERROR;
     }
 
@@ -750,12 +893,12 @@ static Type check_field(Gen *gen, const Expr *expr) {
             error(gen, name.line, "'%s' is a function, call it with %s()", text(name, 0), text(name, 1));
             return TYPE_ERROR;
         }
-        error(gen, name.line, "%s has no '%s'", type_name(object), text(name, 0));
+        no_member(gen, object, name);
         return TYPE_ERROR;
     }
 
     if (object != TYPE_STR) {
-        error(gen, name.line, "%s has no '%s'", type_name(object), text(name, 0));
+        no_member(gen, object, name);
         return TYPE_ERROR;
     }
     if (is_one_of(name, str_fields, 2)) return TYPE_INT;
@@ -763,7 +906,7 @@ static Type check_field(Gen *gen, const Expr *expr) {
         error(gen, name.line, "'%s' is a function, call it with %s()", text(name, 0), text(name, 1));
         return TYPE_ERROR;
     }
-    error(gen, name.line, "str has no '%s'%s", text(name, 0), "");
+    no_member(gen, object, name);
     return TYPE_ERROR;
 }
 
@@ -779,7 +922,7 @@ static Type check_method(Gen *gen, const Expr *expr) {
             return TYPE_ERROR;
         }
         if (!is_one_of(name, map_methods, 6)) {
-            error(gen, name.line, "%s has no '%s'", type_name(object), text(name, 0));
+            no_member(gen, object, name);
             return TYPE_ERROR;
         }
         int takes_key = token_is(name, "has") || token_is(name, "remove") || token_is(name, "get");
@@ -807,7 +950,7 @@ static Type check_method(Gen *gen, const Expr *expr) {
             return TYPE_ERROR;
         }
         if (!is_one_of(name, list_methods, 5)) {
-            error(gen, name.line, "%s has no '%s'", type_name(object), text(name, 0));
+            no_member(gen, object, name);
             return TYPE_ERROR;
         }
 
@@ -850,7 +993,7 @@ static Type check_method(Gen *gen, const Expr *expr) {
     }
 
     if (object != TYPE_STR) {
-        error(gen, name.line, "%s has no '%s'", type_name(object), text(name, 0));
+        no_member(gen, object, name);
         return TYPE_ERROR;
     }
     if (is_one_of(name, str_fields, 2)) {
@@ -858,7 +1001,7 @@ static Type check_method(Gen *gen, const Expr *expr) {
         return TYPE_ERROR;
     }
     if (!is_one_of(name, str_methods, STR_METHOD_COUNT)) {
-        error(gen, name.line, "str has no '%s'%s", text(name, 0), "");
+        no_member(gen, object, name);
         return TYPE_ERROR;
     }
 
@@ -980,7 +1123,7 @@ static Type check_call(Gen *gen, const Expr *expr) {
 
     const FnDecl *fn = find_fn(gen, name);
     if (fn == NULL) {
-        error(gen, line, "unknown function '%s'%s", text(name, 0), "");
+        unknown_name(gen, line, name, 1);
         return TYPE_ERROR;
     }
     if (fn->param_count != expr->arg_count) {
@@ -1029,7 +1172,7 @@ static Type check_expr(Gen *gen, const Expr *expr) {
                 error(gen, line, "'%s' can only be called, not used as a value%s", text(expr->token, 0), "");
                 return TYPE_ERROR;
             }
-            error(gen, line, "unknown name '%s'%s", text(expr->token, 0), "");
+            unknown_name(gen, line, expr->token, 0);
             return TYPE_ERROR;
         }
 
@@ -1258,7 +1401,14 @@ static Type check_expr(Gen *gen, const Expr *expr) {
                 Type given = check_expr(gen, expr->args[i]);
                 const Param *field = find_field(decl, name);
                 if (field == NULL) {
-                    error(gen, name.line, "%s has no field '%s'", type_name(type), text(name, 0));
+                    Hint hint;
+                    hint_start(&hint);
+                    for (int f = 0; f < decl->field_count; f++) {
+                        hint_add(&hint, name.start, name.length, decl->fields[f].name.start, decl->fields[f].name.length);
+                    }
+                    char what[160];
+                    snprintf(what, sizeof(what), "%.60s has no field '%.80s'", type_name(type), text(name, 0));
+                    error(gen, name.line, "%s%s", what, hint_text(&hint));
                     ok = 0;
                     continue;
                 }
@@ -1280,7 +1430,7 @@ static Type check_expr(Gen *gen, const Expr *expr) {
                 for (int i = 0; i < expr->arg_count; i++) {
                     if (same_name(expr->names[i], decl->fields[f].name)) found = 1;
                 }
-                if (!found) {
+                if (!found && decl->fields[f].value == NULL) {
                     error(gen, line, "missing field '%s' in %s", text(decl->fields[f].name, 0), type_name(type));
                     ok = 0;
                 }
@@ -1610,6 +1760,19 @@ static void emit_expr(Gen *gen, const Expr *expr) {
                 if (i > 0) fprintf(gen->out, ", ");
                 fprintf(gen->out, ".m_%s = ", text(expr->names[i], 0));
                 emit_value(gen, expr->args[i], field != NULL ? type_from_token(gen, field->type) : TYPE_ERROR);
+            }
+            /* the fields left out take their default */
+            int written = expr->arg_count;
+            for (int f = 0; f < decl->field_count; f++) {
+                if (decl->fields[f].value == NULL) continue;
+                int given = 0;
+                for (int i = 0; i < expr->arg_count; i++) {
+                    if (same_name(expr->names[i], decl->fields[f].name)) given = 1;
+                }
+                if (given) continue;
+                if (written++ > 0) fprintf(gen->out, ", ");
+                fprintf(gen->out, ".m_%s = ", text(decl->fields[f].name, 0));
+                emit_value(gen, decl->fields[f].value, type_from_token(gen, decl->fields[f].type));
             }
             fprintf(gen->out, " })");
             break;
@@ -1951,7 +2114,7 @@ static void emit_stmt_inner(Gen *gen, const Stmt *stmt) {
             Local *local = find_local(gen, stmt->name);
             Type type = check_expr(gen, stmt->value);
             if (local == NULL) {
-                error(gen, stmt->line, "unknown name '%s'%s", text(stmt->name, 0), "");
+                unknown_name(gen, stmt->line, stmt->name, 0);
             } else if (!local->is_var) {
                 error(gen, stmt->line, "'%s' cannot change, declare it with 'var' instead of 'let'%s", text(stmt->name, 0), "");
             } else {
@@ -2399,7 +2562,21 @@ static int check_structs(Gen *gen) {
             }
         }
         for (int f = 0; f < decl->field_count; f++) {
-            if (type_from_token(gen, decl->fields[f].type) == TYPE_ERROR) ok = 0;
+            Type wanted = type_from_token(gen, decl->fields[f].type);
+            if (wanted == TYPE_ERROR) ok = 0;
+            const Expr *value = decl->fields[f].value;
+            if (value != NULL && wanted != TYPE_ERROR) {
+                Type given = check_expr(gen, value);
+                if (given != TYPE_ERROR && !assignable(wanted, given)) {
+                    char what[160];
+                    snprintf(what, sizeof(what), "the default of '%.60s' should be %.60s", text(decl->fields[f].name, 0),
+                             type_name(wanted));
+                    error(gen, decl->fields[f].name.line, "%s but got %s", what, type_name(given));
+                    ok = 0;
+                } else if (given == TYPE_ERROR) {
+                    ok = 0;
+                }
+            }
             for (int g = 0; g < f; g++) {
                 if (same_name(decl->fields[g].name, decl->fields[f].name)) {
                     error(gen, decl->fields[f].name.line, "field '%s' is defined twice%s", text(decl->fields[f].name, 0), "");
