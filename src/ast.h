@@ -6,6 +6,11 @@
 typedef struct Expr Expr;
 typedef struct Stmt Stmt;
 
+typedef struct {
+    Stmt **items;
+    int count;
+} Block;
+
 typedef enum {
     EXPR_INT,
     EXPR_STRING,
@@ -19,7 +24,10 @@ typedef enum {
     EXPR_STRUCT,
     EXPR_LIST,
     EXPR_INDEX,
-    EXPR_MAP
+    EXPR_MAP,
+    EXPR_NONE,      /* none */
+    EXPR_TRY,       /* value? : stop here and pass the error (or none) up */
+    EXPR_CATCH      /* value catch fallback, or value catch e { ... } */
 } ExprKind;
 
 struct Expr {
@@ -32,12 +40,12 @@ struct Expr {
     Token *names;
     Expr **keys;   /* the keys of a map literal; the values are in args */
     int is_piece;
+    Block *block;  /* the block of "catch e { ... }" */
+    int has_name;  /* "catch e": the name is in name */
+    Token name;
 };
 
-typedef struct {
-    Stmt **items;
-    int count;
-} Block;
+
 
 typedef enum {
     STMT_LET,
@@ -67,6 +75,7 @@ struct Stmt {
     Block body;
     Block else_body;
     int has_else;
+    int is_let;      /* if let name = optional { ... } */
 };
 
 typedef struct {

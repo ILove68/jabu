@@ -272,6 +272,7 @@ static Expr *parse_primary(Parser *parser) {
     if (match(parser, TOKEN_INT)) return new_expr(parser, EXPR_INT, parser->previous);
     if (match(parser, TOKEN_STRING)) return parse_string(parser);
     if (match(parser, TOKEN_TRUE) || match(parser, TOKEN_FALSE)) return new_expr(parser, EXPR_BOOL, parser->previous);
+    if (match(parser, TOKEN_NONE)) return new_expr(parser, EXPR_NONE, parser->previous);
     if (match(parser, TOKEN_IDENT)) {
         if (starts_struct_literal(parser)) return parse_struct_literal(parser);
         return new_expr(parser, EXPR_NAME, parser->previous);
@@ -348,6 +349,12 @@ static Expr *parse_call(Parser *parser) {
             expr = index;
             continue;
         }
+        if (match(parser, TOKEN_QUESTION)) {
+            Expr *attempt = new_expr(parser, EXPR_TRY, parser->previous);
+            attempt->left = expr;
+            expr = attempt;
+            continue;
+        }
         if (!match(parser, TOKEN_LPAREN)) break;
         Expr *call = new_expr(parser, EXPR_CALL, parser->previous);
         call->left = expr;
@@ -383,7 +390,7 @@ static Expr *binary(Parser *parser, Expr *left, Expr *(*next)(Parser *)) {
 
 static Expr *parse_factor(Parser *parser) {
     Expr *expr = parse_unary(parser);
-    while (match(parser, TOKEN_STAR) || match(parser, TOKEN_SLASH)) {
+    while (match(parser, TOKEN_STAR) || match(parser, TOKEN_SLASH) || match(parser, TOKEN_PERCENT)) {
         expr = binary(parser, expr, parse_unary);
     }
     return expr;
@@ -414,13 +421,79 @@ static Expr *parse_equality(Parser *parser) {
     return expr;
 }
 
+static Block parse_block(Parser *parser);
+
+static Expr *parse_and(Parser *parser) {
+    Expr *expr = parse_equality(parser);
+    while (match(parser, TOKEN_AND)) {
+        expr = binary(parser, expr, parse_equality);
+    }
+    return expr;
+}
+
+static Expr *parse_or(Parser *parser) {
+    Expr *expr = parse_and(parser);
+    while (match(parser, TOKEN_OR)) {
+        expr = binary(parser, expr, parse_and);
+    }
+    return expr;
+}
+
+/* value ?? fallback */
+static Expr *parse_default(Parser *parser) {
+    Expr *expr = parse_or(parser);
+    while (match(parser, TOKEN_QUESTION_QUESTION)) {
+        expr = binary(parser, expr, parse_or);
+    }
+    return expr;
+}
+
+/* value catch fallback, value catch e { ... }, value catch { ... } */
 static Expr *parse_expr(Parser *parser) {
-    return parse_equality(parser);
+    Expr *expr = parse_default(parser);
+    if (!match(parser, TOKEN_CATCH)) return expr;
+
+    Expr *caught = new_expr(parser, EXPR_CATCH, parser->previous);
+    caught->left = expr;
+    int named_block = 0;
+    if (check(parser, TOKEN_IDENT)) {
+        Lexer peek = parser->lexer;
+        named_block = lexer_next(&peek).kind == TOKEN_LBRACE;
+    }
+    if (named_block) {
+        advance(parser);
+        caught->name = parser->previous;
+        caught->has_name = 1;
+    }
+    if (named_block || check(parser, TOKEN_LBRACE)) {
+        caught->block = arena_alloc(parser->arena, sizeof(Block));
+        *caught->block = parse_block(parser);
+    } else {
+        caught->right = parse_default(parser);
+    }
+    return caught;
 }
 
 static Stmt *parse_stmt(Parser *parser);
 
+static Token parse_base_type(Parser *parser);
+
+/* A type, then ? for optional (int?), then ! and the error type (int ! str). "! str" alone can fail and gives nothing. */
 static Token parse_type(Parser *parser) {
+    Token start = parser->current;
+    if (match(parser, TOKEN_BANG)) {
+        parse_base_type(parser);
+    } else {
+        parse_base_type(parser);
+        match(parser, TOKEN_QUESTION);
+        if (match(parser, TOKEN_BANG)) parse_base_type(parser);
+    }
+    Token end = parser->previous;
+    Token type = { TOKEN_IDENT, start.start, (int)(end.start + end.length - start.start), start.line };
+    return type;
+}
+
+static Token parse_base_type(Parser *parser) {
     if (match(parser, TOKEN_FN)) {
         /* fn(int, str): bool */
         Token start = parser->previous;
@@ -500,6 +573,13 @@ static Stmt *parse_let(Parser *parser, int is_var) {
 
 static Stmt *parse_if(Parser *parser) {
     Stmt *stmt = new_stmt(parser, STMT_IF);
+    if (match(parser, TOKEN_LET)) {
+        /* if let name = optional { ... } */
+        expect(parser, TOKEN_IDENT, "expected a name after 'if let'");
+        stmt->name = parser->previous;
+        stmt->is_let = 1;
+        expect(parser, TOKEN_EQUAL, "expected '=' after the name");
+    }
     stmt->value = parse_expr(parser);
     stmt->body = parse_block(parser);
 

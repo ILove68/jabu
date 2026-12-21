@@ -1,0 +1,31 @@
+fn a(): int {
+    return error("x")
+}
+
+fn b(): int ! str {
+    return error(1)
+}
+
+fn c(): int {
+    let x = b()?
+    return x
+}
+
+fn main() {
+    b()
+    print(b())
+    let x = b() catch e {
+        print(e)
+    }
+    let n = none
+    let q: int? = 1
+    print(q + 1)
+    if let v = 3 {
+    }
+    print(1 ?? 2)
+    while b()? > 0 {
+    }
+    let z = (b() catch e { return }) + 1
+    print(1 and true)
+    let w: int = none
+}

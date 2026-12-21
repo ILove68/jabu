@@ -1,0 +1,28 @@
+// Errors without exceptions: a function says it can fail with "! str",
+// and whoever calls it decides what to do.
+
+fn divide(a: int, b: int): int ! str {
+    if b == 0 {
+        return error("division by zero")
+    }
+    return a / b
+}
+
+// "?" passes the error up to whoever called this function.
+fn half_of_ratio(a: int, b: int): int ! str {
+    let ratio = divide(a, b)?
+    return ratio / 2
+}
+
+fn main() {
+    // catch with a value: use it when there is an error
+    print(divide(10, 2) catch 0)
+    print(divide(10, 0) catch 0)
+
+    // catch with a block: see the error and leave
+    let result = half_of_ratio(10, 0) catch e {
+        print("could not compute: {e}")
+        return
+    }
+    print(result)
+}

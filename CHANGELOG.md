@@ -3,6 +3,23 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org). Before 1.0, any version may change the language.
 
+## [0.9.0] - 2026-12-21
+
+### Added
+
+- Memory is freed on its own. Every program now has a garbage collector: when a program has allocated
+  as much again as was alive after the last collection, it frees what is no longer used, like Go.
+  A loop that creates millions of texts, lists and maps stays at a few megabytes.
+- Optional values: `int?` is an int or `none`. `value ?? fallback` gives a fallback,
+  `if let x = value { ... } else { ... }` uses it only when there is one, and `value == none` checks.
+  `map.get(key)` gives an optional instead of stopping the program.
+- Errors without exceptions: `fn divide(a: int, b: int): int ! str` can fail with `return error("...")`.
+  `divide(1, 0)?` passes the error up, `divide(1, 0) catch 0` gives a fallback, and
+  `let x = divide(1, 0) catch e { ... }` runs a block that must leave with `return`, `break` or `continue`.
+  `fn save(): ! str` can fail and gives nothing back. An error that is not handled is a compile error.
+- `and` and `or`.
+- `%`, the rest of a division.
+
 ## [0.8.1] - 2026-12-21
 
 ### Fixed
@@ -146,6 +163,7 @@ First public version.
 
 - Texts created while the program runs are only freed when it ends.
 
+[0.9.0]: https://github.com/jabulang/jabu/releases/tag/v0.9.0
 [0.8.1]: https://github.com/jabulang/jabu/releases/tag/v0.8.1
 [0.8.0]: https://github.com/jabulang/jabu/releases/tag/v0.8.0
 [0.7.1]: https://github.com/jabulang/jabu/releases/tag/v0.7.1

@@ -1,0 +1,19 @@
+{"ana": User { name: "Ana", email: "ana@x.com" }, "bia": User { name: "Bia", email: none }}
+found Ana
+zé not found
+ana@x.com
+no email
+no user
+none
+true
+3
+true
+0
+true
+true
+saved Caio
+could not save: empty name
+saved Ana
+check failed: empty name
+21
+not a number: trinta

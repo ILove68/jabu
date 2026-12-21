@@ -1,0 +1,15 @@
+tests/error_mistakes.jabu:2: error: this function can't fail: add '! str' to its return type to return an error
+tests/error_mistakes.jabu:6: error: expected str but got int
+tests/error_mistakes.jabu:10: error: '?' passes the error up, so this function must return '! str'
+tests/error_mistakes.jabu:15: error: this can fail: handle the error with '?' or 'catch'
+tests/error_mistakes.jabu:16: error: this can fail: handle the error with '?' or 'catch' before printing it
+tests/error_mistakes.jabu:17: error: the 'catch' block must end with return, break or continue, or give a value with 'catch value'
+tests/error_mistakes.jabu:20: error: none needs a type, like 'var n: int? = none'
+tests/error_mistakes.jabu:22: error: math needs numbers, got int? and int
+tests/error_mistakes.jabu:23: error: 'if let' needs an optional value (like int?), got int
+tests/error_mistakes.jabu:25: error: '??' needs an optional value on the left, like int?, got int
+tests/error_mistakes.jabu:26: error: '?' and 'catch' can't be in a while condition: compute the value before the loop
+tests/error_mistakes.jabu:26: error: '?' passes the error up, so this function must return '! str'
+tests/error_mistakes.jabu:28: error: 'catch' with a block must be the whole value, like 'let x = f() catch e { ... }'
+tests/error_mistakes.jabu:29: error: 'and' needs two bools, got int
+tests/error_mistakes.jabu:30: error: expected int but got none

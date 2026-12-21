@@ -1,0 +1,20 @@
+// An optional value may be missing: int? is an int or none.
+
+fn main() {
+    let ages = {"Ana": 20, "Bia": 25}
+
+    // .get gives an int?: none when the key is not there
+    print(ages.get("Ana") ?? 0)
+    print(ages.get("Zé") ?? 0)
+
+    if let age = ages.get("Bia") {
+        print("Bia is {age}")
+    } else {
+        print("no Bia")
+    }
+
+    var nickname: str? = none
+    print(nickname == none)
+    nickname = "Vini"
+    print(nickname ?? "no nickname")
+}

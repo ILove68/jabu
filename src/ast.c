@@ -57,6 +57,24 @@ static void print_expr(const Expr *expr) {
             }
             printf("]");
             break;
+        case EXPR_NONE:
+            printf("none");
+            break;
+        case EXPR_TRY:
+            print_expr(expr->left);
+            printf("?");
+            break;
+        case EXPR_CATCH:
+            printf("(catch ");
+            print_expr(expr->left);
+            if (expr->block != NULL) {
+                printf(" %.*s { ... })", expr->has_name ? expr->name.length : 0, expr->has_name ? expr->name.start : "");
+            } else {
+                printf(" ");
+                print_expr(expr->right);
+                printf(")");
+            }
+            break;
         case EXPR_MAP:
             printf("{");
             for (int i = 0; i < expr->arg_count; i++) {

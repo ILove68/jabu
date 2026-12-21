@@ -1,0 +1,89 @@
+struct User {
+    name: str
+    email: str?
+}
+
+fn save(name: str): ! str {
+    if name == "" {
+        return error("empty name")
+    }
+    print("saved {name}")
+}
+
+fn find(users: {str: User}, name: str): User? {
+    return users.get(name)
+}
+
+fn first_email(users: {str: User}, name: str): str? {
+    let user = find(users, name)?
+    return user.email
+}
+
+fn parse_age(text: str): int ! str {
+    if text == "vinte" {
+        return 20
+    }
+    return error("not a number: {text}")
+}
+
+fn check_all(): ! str {
+    save("Ana")?
+    save("")?
+    print("never printed")
+}
+
+fn main() {
+    var users: {str: User} = {}
+    users["ana"] = User { name: "Ana", email: "ana@x.com" }
+    users["bia"] = User { name: "Bia", email: none }
+    print(users)
+
+    if let user = find(users, "ana") {
+        print("found {user.name}")
+    } else {
+        print("not found")
+    }
+    if let user = find(users, "zé") {
+        print("found {user.name}")
+    } else {
+        print("zé not found")
+    }
+
+    print(first_email(users, "ana") ?? "no email")
+    print(first_email(users, "bia") ?? "no email")
+    print(first_email(users, "zé") ?? "no user")
+
+    let maybe: int? = none
+    print(maybe)
+    print(maybe == none)
+    var count: int? = 3
+    print(count)
+    print(count != none)
+    count = none
+    print(count ?? 0)
+
+    print(users.get("ana") == none or users.has("bia"))
+    print(true and not_empty("x"))
+
+    save("Caio") catch e {
+        print("could not save: {e}")
+    }
+    save("") catch e {
+        print("could not save: {e}")
+    }
+    check_all() catch e {
+        print("check failed: {e}")
+    }
+
+    for text in ["vinte", "trinta"] {
+        let age = parse_age(text) catch e {
+            print(e)
+            continue
+        }
+        print(age + 1)
+    }
+}
+
+fn not_empty(text: str): bool {
+    return text.length > 0
+}

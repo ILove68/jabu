@@ -1,4 +1,5 @@
 #include "codegen.h"
+#include "gc_runtime.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -10,10 +11,13 @@ typedef enum {
     TYPE_STR,
     TYPE_EMPTY_LIST,
     TYPE_EMPTY_MAP,
+    TYPE_NONE,
     TYPE_STRUCT = 100,
     TYPE_LIST = 10000,
     TYPE_FN = 20000,
-    TYPE_MAP = 30000
+    TYPE_MAP = 30000,
+    TYPE_OPT = 40000,
+    TYPE_RES = 50000
 } BaseType;
 
 typedef int Type;
@@ -38,6 +42,10 @@ typedef struct {
     Type return_type;
     int temp_count;
     int loop_depth;
+    const Expr *catch_root;   /* the one "catch e { ... }" allowed: the whole value of the statement */
+    const Expr *hoisted[64];  /* "x?" and "catch { }" already computed before the statement */
+    int hoisted_id[64];
+    int hoisted_count;
 } Gen;
 
 static const Program *current_program;
@@ -89,7 +97,67 @@ static MapType map_types[MAX_MAP_TYPES];
 static int map_type_count = 0;
 
 static int is_map(Type type) {
-    return type >= TYPE_MAP && type - TYPE_MAP < map_type_count;
+    return type >= TYPE_MAP && type < TYPE_OPT && type - TYPE_MAP < map_type_count;
+}
+
+/* Optional types, like int?: a value or none. */
+#define MAX_OPT_TYPES 256
+static Type opt_inner[MAX_OPT_TYPES];
+static int opt_type_count = 0;
+
+static int is_opt(Type type) {
+    return type >= TYPE_OPT && type < TYPE_RES && type - TYPE_OPT < opt_type_count;
+}
+
+static Type inner_of(Type type) {
+    return is_opt(type) ? opt_inner[type - TYPE_OPT] : TYPE_ERROR;
+}
+
+static Type find_opt(Type inner) {
+    for (int i = 0; i < opt_type_count; i++) {
+        if (opt_inner[i] == inner) return TYPE_OPT + i;
+    }
+    return TYPE_ERROR;
+}
+
+static Type opt_of(Type inner) {
+    for (int i = 0; i < opt_type_count; i++) {
+        if (opt_inner[i] == inner) return TYPE_OPT + i;
+    }
+    if (opt_type_count == MAX_OPT_TYPES) return TYPE_ERROR;
+    opt_inner[opt_type_count] = inner;
+    return TYPE_OPT + opt_type_count++;
+}
+
+/* Result types, like int ! str: a value, or an error. The value can be nothing: ! str. */
+#define MAX_RES_TYPES 256
+typedef struct {
+    Type value;
+    Type error;
+} ResType;
+static ResType res_types[MAX_RES_TYPES];
+static int res_type_count = 0;
+
+static int is_res(Type type) {
+    return type >= TYPE_RES && type - TYPE_RES < res_type_count;
+}
+
+static Type ok_of(Type type) {
+    return is_res(type) ? res_types[type - TYPE_RES].value : TYPE_ERROR;
+}
+
+static Type fail_of(Type type) {
+    return is_res(type) ? res_types[type - TYPE_RES].error : TYPE_ERROR;
+}
+
+static Type res_of(Type value, Type error) {
+    for (int i = 0; i < res_type_count; i++) {
+        if (res_types[i].value == value && res_types[i].error == error) return TYPE_RES + i;
+    }
+    if (res_type_count == MAX_RES_TYPES) return TYPE_ERROR;
+    res_types[res_type_count].value = value;
+    res_types[res_type_count].error = error;
+    return TYPE_RES + res_type_count++;
 }
 
 static Type key_of(Type type) {
@@ -216,6 +284,20 @@ static const char *fn_type_name(Type type) {
 }
 
 static const char *type_name(Type type) {
+    if (is_opt(type)) {
+        const char *inner = type_name(inner_of(type));
+        char *buffer = next_type_buffer();
+        snprintf(buffer, sizeof(type_buffer[0]), "%.120s?", inner);
+        return buffer;
+    }
+    if (is_res(type)) {
+        const char *value = ok_of(type) == TYPE_VOID ? "" : type_name(ok_of(type));
+        const char *error = type_name(fail_of(type));
+        char *buffer = next_type_buffer();
+        snprintf(buffer, sizeof(type_buffer[0]), "%.60s%s! %.60s", value, value[0] != '\0' ? " " : "", error);
+        return buffer;
+    }
+    if (type == TYPE_NONE) return "none";
     if (is_fn(type)) return fn_type_name(type);
     if (is_map(type)) {
         const char *key = type_name(key_of(type));
@@ -250,6 +332,11 @@ static const char *list_name(Type type, const char *prefix) {
 }
 
 static const char *c_type(Type type) {
+    if (is_opt(type) || is_res(type)) {
+        char *buffer = next_type_buffer();
+        snprintf(buffer, sizeof(type_buffer[0]), is_opt(type) ? "opt%d" : "res%d", is_opt(type) ? type - TYPE_OPT : type - TYPE_RES);
+        return buffer;
+    }
     if (is_map(type)) return map_name(type, "");
     if (is_fn(type)) {
         char *buffer = next_type_buffer();
@@ -371,6 +458,41 @@ static Type fn_type_from_token(Gen *gen, Token token) {
 static Type type_from_token(Gen *gen, Token token) {
     if (token.length >= 3 && memcmp(token.start, "fn", 2) == 0 && (token.start[2] == '(' || token.start[2] == ' ')) {
         return fn_type_from_token(gen, token);
+    }
+    {
+        /* int ! str, or ! str: the '!' that is not inside another type */
+        const char *end = token.start + token.length;
+        const char *bang = NULL;
+        int depth = 0;
+        for (const char *p = token.start; p < end; p++) {
+            if (*p == '(' || *p == '[' || *p == '{') depth++;
+            else if (*p == ')' || *p == ']' || *p == '}') depth--;
+            else if (*p == '!' && depth == 0 && bang == NULL) bang = p;
+        }
+        if (bang != NULL) {
+            Token value_token = trimmed(token.start, bang, token.line);
+            Type value = value_token.length == 0 ? TYPE_VOID : type_from_token(gen, value_token);
+            Type error_type = type_from_token(gen, trimmed(bang + 1, end, token.line));
+            if (value == TYPE_ERROR || error_type == TYPE_ERROR) return TYPE_ERROR;
+            if (is_res(value) || is_res(error_type)) {
+                error(gen, token.line, "a type can have only one '!': '%s'%s", text(token, 0), "");
+                return TYPE_ERROR;
+            }
+            Type result = res_of(value, error_type);
+            if (result == TYPE_ERROR) error(gen, token.line, "too many kinds of errors in one program%s%s", "", "");
+            return result;
+        }
+        if (token.length > 1 && end[-1] == '?') {
+            Type inner = type_from_token(gen, trimmed(token.start, end - 1, token.line));
+            if (inner == TYPE_ERROR) return TYPE_ERROR;
+            if (is_opt(inner)) {
+                error(gen, token.line, "'%s' has two '?'%s", text(token, 0), "");
+                return TYPE_ERROR;
+            }
+            Type optional = opt_of(inner);
+            if (optional == TYPE_ERROR) error(gen, token.line, "too many kinds of optional values in one program%s%s", "", "");
+            return optional;
+        }
     }
     if (token.length > 0 && token.start[0] == '{') {
         /* {str: int}: the ':' that is not inside another type */
@@ -497,6 +619,8 @@ static int assignable(Type wanted, Type given) {
     if (wanted == TYPE_ERROR || given == TYPE_ERROR) return 1;
     if (given == TYPE_EMPTY_LIST) return is_list(wanted);
     if (given == TYPE_EMPTY_MAP) return is_map(wanted);
+    if (is_opt(wanted)) return given == TYPE_NONE || given == wanted || assignable(inner_of(wanted), given);
+    if (is_res(wanted) && given != wanted) return ok_of(wanted) != TYPE_VOID && assignable(ok_of(wanted), given);
     return wanted == given;
 }
 
@@ -508,6 +632,8 @@ static void expect_type(Gen *gen, int line, Type wanted, Type given) {
 
 static int needs_copy(Type type) {
     if (is_list(type) || is_map(type)) return 1;
+    if (is_opt(type)) return needs_copy(inner_of(type));
+    if (is_res(type)) return needs_copy(ok_of(type)) || needs_copy(fail_of(type));
     if (!is_struct(type)) return 0;
     const StructDecl *decl = struct_of(type);
     for (int f = 0; f < decl->field_count; f++) {
@@ -521,11 +647,21 @@ static int needs_copy(Type type) {
 }
 
 static const char *copy_func(Type type) {
+    if (is_opt(type) || is_res(type)) {
+        char *buffer = next_type_buffer();
+        snprintf(buffer, sizeof(type_buffer[0]), "copy_%s", c_type(type));
+        return buffer;
+    }
     if (is_map(type)) return map_name(type, "copy_");
     return is_list(type) ? list_name(type, "copy_") : struct_text(type, "copy_s_");
 }
 
 static const char *text_func(Type type) {
+    if (is_opt(type)) {
+        char *buffer = next_type_buffer();
+        snprintf(buffer, sizeof(type_buffer[0]), "str_%s", c_type(type));
+        return buffer;
+    }
     if (is_map(type)) return map_name(type, "str_");
     return is_list(type) ? list_name(type, "str_") : struct_text(type, "str_");
 }
@@ -552,7 +688,7 @@ static int check_changeable(Gen *gen, const Expr *place, int line) {
 static const char *str_fields[] = { "length", "bytes" };
 static const char *str_methods[] = { "upper", "lower", "trim", "has" };
 static const char *list_methods[] = { "add", "remove", "has", "clear" };
-static const char *map_methods[] = { "has", "remove", "clear", "keys", "values" };
+static const char *map_methods[] = { "has", "remove", "clear", "keys", "values", "get" };
 
 static int is_one_of(Token name, const char **list, int count) {
     for (int i = 0; i < count; i++) {
@@ -584,7 +720,7 @@ static Type check_field(Gen *gen, const Expr *expr) {
 
     if (is_map(object)) {
         if (token_is(name, "length")) return TYPE_INT;
-        if (is_one_of(name, map_methods, 5)) {
+        if (is_one_of(name, map_methods, 6)) {
             error(gen, name.line, "'%s' is a function, call it with %s()", text(name, 0), text(name, 1));
             return TYPE_ERROR;
         }
@@ -626,11 +762,11 @@ static Type check_method(Gen *gen, const Expr *expr) {
             error(gen, name.line, "'%s' is not a function, use it without ()%s", text(name, 0), "");
             return TYPE_ERROR;
         }
-        if (!is_one_of(name, map_methods, 5)) {
+        if (!is_one_of(name, map_methods, 6)) {
             error(gen, name.line, "%s has no '%s'", type_name(object), text(name, 0));
             return TYPE_ERROR;
         }
-        int takes_key = token_is(name, "has") || token_is(name, "remove");
+        int takes_key = token_is(name, "has") || token_is(name, "remove") || token_is(name, "get");
         if (expr->arg_count != (takes_key ? 1 : 0)) {
             error(gen, name.line, "'%s' expects %s", text(name, 0), takes_key ? "a key" : "no values");
             return TYPE_ERROR;
@@ -638,6 +774,7 @@ static Type check_method(Gen *gen, const Expr *expr) {
         if (takes_key) {
             expect_type(gen, name.line, key_of(object), check_expr(gen, expr->args[0]));
             if (token_is(name, "remove")) check_changeable(gen, field->left, name.line);
+            if (token_is(name, "get")) return opt_of(value_of(object));
             return token_is(name, "has") ? TYPE_BOOL : TYPE_VOID;
         }
         if (token_is(name, "clear")) {
@@ -781,6 +918,11 @@ static Type check_call(Gen *gen, const Expr *expr) {
         return TYPE_STR;
     }
 
+    if (token_is(name, "error") && find_fn(gen, name) == NULL) {
+        error(gen, line, "error(...) only works in 'return error(...)'%s%s", "", "");
+        return TYPE_ERROR;
+    }
+
     if (token_is(name, "print")) {
         if (expr->arg_count != 1) {
             error(gen, line, "print takes exactly one value%s%s", "", "");
@@ -789,6 +931,14 @@ static Type check_call(Gen *gen, const Expr *expr) {
         Type type = check_expr(gen, expr->args[0]);
         if (type == TYPE_VOID) {
             error(gen, line, "this has no value to print%s%s", "", "");
+            return TYPE_ERROR;
+        }
+        if (is_res(type)) {
+            error(gen, line, "this can fail: handle the error with '?' or 'catch' before printing it%s%s", "", "");
+            return TYPE_ERROR;
+        }
+        if (type == TYPE_NONE) {
+            error(gen, line, "none has no type here: store it in a variable like 'let x: int? = none'%s%s", "", "");
             return TYPE_ERROR;
         }
         return type == TYPE_ERROR ? TYPE_ERROR : TYPE_VOID;
@@ -866,8 +1016,33 @@ static Type check_expr(Gen *gen, const Expr *expr) {
             if (left == TYPE_ERROR || right == TYPE_ERROR) return TYPE_ERROR;
 
             switch (expr->token.kind) {
+                case TOKEN_AND:
+                case TOKEN_OR:
+                    if (left != TYPE_BOOL || right != TYPE_BOOL) {
+                        error(gen, line, "'%s' needs two bools, got %s", expr->token.kind == TOKEN_AND ? "and" : "or",
+                              left != TYPE_BOOL ? type_name(left) : type_name(right));
+                        return TYPE_ERROR;
+                    }
+                    return TYPE_BOOL;
+                case TOKEN_QUESTION_QUESTION:
+                    if (!is_opt(left)) {
+                        error(gen, line, "'?\?' needs an optional value on the left, like int?, got %s%s", type_name(left), "");
+                        return TYPE_ERROR;
+                    }
+                    expect_type(gen, line, inner_of(left), right);
+                    return inner_of(left);
                 case TOKEN_EQUAL_EQUAL:
                 case TOKEN_BANG_EQUAL:
+                    if ((is_opt(left) && right == TYPE_NONE) || (left == TYPE_NONE && is_opt(right))) return TYPE_BOOL;
+                    if (left == TYPE_NONE || right == TYPE_NONE) {
+                        error(gen, line, "only an optional value (like int?) can be compared with none, got %s%s",
+                              type_name(left == TYPE_NONE ? right : left), "");
+                        return TYPE_ERROR;
+                    }
+                    if (is_opt(left) || is_res(left)) {
+                        error(gen, line, "compare %s with none, or use 'if let' to get its value%s", type_name(left), "");
+                        return TYPE_ERROR;
+                    }
                     if (left != right) {
                         error(gen, line, "cannot compare %s with %s", type_name(left), type_name(right));
                         return TYPE_ERROR;
@@ -911,6 +1086,53 @@ static Type check_expr(Gen *gen, const Expr *expr) {
 
         case EXPR_FIELD:
             return check_field(gen, expr);
+
+        case EXPR_NONE:
+            return TYPE_NONE;
+
+        case EXPR_TRY: {
+            /* x? : the value, or leave the function with the error (or none) */
+            Type type = check_expr(gen, expr->left);
+            if (type == TYPE_ERROR) return TYPE_ERROR;
+            if (is_opt(type)) {
+                if (!is_opt(gen->return_type)) {
+                    error(gen, line, "'?' on %s only works in a function that returns an optional value%s", type_name(type), "");
+                    return TYPE_ERROR;
+                }
+                return inner_of(type);
+            }
+            if (is_res(type)) {
+                if (!is_res(gen->return_type) || fail_of(gen->return_type) != fail_of(type)) {
+                    error(gen, line, "'?' passes the error up, so this function must return '! %s'%s", type_name(fail_of(type)), "");
+                    return TYPE_ERROR;
+                }
+                return ok_of(type);
+            }
+            error(gen, line, "'?' needs something that can fail or be none, got %s%s", type_name(type), "");
+            return TYPE_ERROR;
+        }
+
+        case EXPR_CATCH: {
+            Type type = check_expr(gen, expr->left);
+            if (type == TYPE_ERROR) return TYPE_ERROR;
+            if (!is_res(type)) {
+                error(gen, line, "'catch' needs something that can fail (a type with '!'), got %s%s", type_name(type), "");
+                return TYPE_ERROR;
+            }
+            if (expr->block == NULL) {
+                if (ok_of(type) == TYPE_VOID) {
+                    error(gen, line, "this gives back nothing, so use 'catch e { ... }' instead of a value%s%s", "", "");
+                    return TYPE_ERROR;
+                }
+                expect_type(gen, line, ok_of(type), check_expr(gen, expr->right));
+                return ok_of(type);
+            }
+            if (gen->catch_root != expr) {
+                error(gen, line, "'catch' with a block must be the whole value, like 'let x = f() catch e { ... }'%s%s", "", "");
+                return TYPE_ERROR;
+            }
+            return ok_of(type);
+        }
 
         case EXPR_MAP: {
             if (expr->arg_count == 0) return TYPE_EMPTY_MAP;
@@ -1038,6 +1260,12 @@ static Type check_expr(Gen *gen, const Expr *expr) {
                 if (part == TYPE_VOID) {
                     error(gen, line, "this has no value to put in the text%s%s", "", "");
                     result = TYPE_ERROR;
+                } else if (is_res(part)) {
+                    error(gen, line, "this can fail: handle the error with '?' or 'catch' before putting it in text%s%s", "", "");
+                    result = TYPE_ERROR;
+                } else if (part == TYPE_NONE) {
+                    error(gen, line, "none has no type here%s%s", "", "");
+                    result = TYPE_ERROR;
                 } else if (part == TYPE_ERROR) {
                     result = TYPE_ERROR;
                 }
@@ -1071,6 +1299,23 @@ static void emit_place(Gen *gen, const Expr *expr) {
 static void emit_value(Gen *gen, const Expr *expr, Type wanted) {
     if (gen->had_error) return;
     Type type = check_expr(gen, expr);
+    if (is_opt(wanted) && type != wanted) {
+        /* a plain value or none where an optional is expected */
+        if (type == TYPE_NONE) {
+            fprintf(gen->out, "((%s){ 0 })", c_type(wanted));
+        } else {
+            fprintf(gen->out, "((%s){ true, ", c_type(wanted));
+            emit_value(gen, expr, inner_of(wanted));
+            fprintf(gen->out, " })");
+        }
+        return;
+    }
+    if (is_res(wanted) && type != wanted) {
+        fprintf(gen->out, "((%s){ .ok = true, .value = ", c_type(wanted));
+        emit_value(gen, expr, ok_of(wanted));
+        fprintf(gen->out, " })");
+        return;
+    }
     if (type == TYPE_EMPTY_LIST || type == TYPE_EMPTY_MAP) {
         fprintf(gen->out, "((%s){ 0 })", c_type(wanted));
     } else if (is_place(expr) && needs_copy(type)) {
@@ -1088,7 +1333,7 @@ static void emit_to_text(Gen *gen, const Expr *expr, Type type) {
         fprintf(gen->out, "jabu_int_str(");
     } else if (type == TYPE_BOOL) {
         fprintf(gen->out, "jabu_bool_str(");
-    } else if (is_struct(type) || is_list(type) || is_map(type)) {
+    } else if (is_struct(type) || is_list(type) || is_map(type) || is_opt(type)) {
         fprintf(gen->out, "%s(", text_func(type));
     } else if (type == TYPE_EMPTY_LIST) {
         fprintf(gen->out, "\"[]\"");
@@ -1139,8 +1384,8 @@ static void emit_call(Gen *gen, const Expr *expr) {
     if (expr->left->kind == EXPR_FIELD && is_map(check_expr(gen, expr->left->left))) {
         const Expr *map = expr->left->left;
         Type map_type = check_expr(gen, map);
-        if (token_is(name, "has") || token_is(name, "keys") || token_is(name, "values")) {
-            fprintf(gen->out, "%s(", map_name(map_type, token_is(name, "has") ? "has_" : token_is(name, "keys") ? "keys_" : "values_"));
+        if (token_is(name, "has") || token_is(name, "keys") || token_is(name, "values") || token_is(name, "get")) {
+            fprintf(gen->out, "%s(", map_name(map_type, token_is(name, "has") ? "has_" : token_is(name, "keys") ? "keys_" : token_is(name, "get") ? "getopt_" : "values_"));
             emit_expr(gen, map);
         } else {
             fprintf(gen->out, "%s(&", map_name(map_type, token_is(name, "remove") ? "remove_" : "clear_"));
@@ -1334,6 +1579,31 @@ static void emit_expr(Gen *gen, const Expr *expr) {
             }
             break;
         }
+        case EXPR_NONE:
+            fprintf(gen->out, "0");
+            break;
+        case EXPR_TRY:
+        case EXPR_CATCH: {
+            if (expr->kind == EXPR_CATCH && expr->block == NULL) {
+                Type type = check_expr(gen, expr->left);
+                fprintf(gen->out, "catch_%s(", c_type(type));
+                emit_expr(gen, expr->left);
+                fprintf(gen->out, ", ");
+                emit_value(gen, expr->right, ok_of(type));
+                fprintf(gen->out, ")");
+                break;
+            }
+            int id = -1;
+            for (int i = 0; i < gen->hoisted_count; i++) {
+                if (gen->hoisted[i] == expr) id = gen->hoisted_id[i];
+            }
+            if (id < 0) {
+                error(gen, expr->token.line, "'?' can't be used here: put the value in a variable first%s%s", "", "");
+                break;
+            }
+            fprintf(gen->out, "hoisted_%d.value", id);
+            break;
+        }
         case EXPR_MAP: {
             Type type = check_expr(gen, expr);
             for (int i = 0; i < expr->arg_count; i++) {
@@ -1386,12 +1656,40 @@ static void emit_expr(Gen *gen, const Expr *expr) {
             fprintf(gen->out, ")");
             break;
         case EXPR_BINARY: {
+            if (expr->token.kind == TOKEN_AND || expr->token.kind == TOKEN_OR) {
+                fprintf(gen->out, "(");
+                emit_expr(gen, expr->left);
+                fprintf(gen->out, expr->token.kind == TOKEN_AND ? " && " : " || ");
+                emit_expr(gen, expr->right);
+                fprintf(gen->out, ")");
+                break;
+            }
+            if (expr->token.kind == TOKEN_QUESTION_QUESTION) {
+                Type type = check_expr(gen, expr->left);
+                fprintf(gen->out, "or_%s(", c_type(type));
+                emit_expr(gen, expr->left);
+                fprintf(gen->out, ", ");
+                emit_value(gen, expr->right, inner_of(type));
+                fprintf(gen->out, ")");
+                break;
+            }
+            if (expr->token.kind == TOKEN_EQUAL_EQUAL || expr->token.kind == TOKEN_BANG_EQUAL) {
+                Type left = check_expr(gen, expr->left);
+                const Expr *optional = left == TYPE_NONE ? expr->right : expr->left;
+                if (left == TYPE_NONE || is_opt(left)) {
+                    fprintf(gen->out, expr->token.kind == TOKEN_EQUAL_EQUAL ? "(!(" : "((");
+                    emit_expr(gen, optional);
+                    fprintf(gen->out, ").has)");
+                    break;
+                }
+            }
             const char *helper = NULL;
             switch (expr->token.kind) {
                 case TOKEN_PLUS: helper = check_expr(gen, expr->left) == TYPE_STR ? "jabu_concat" : "jabu_add"; break;
                 case TOKEN_MINUS: helper = "jabu_sub"; break;
                 case TOKEN_STAR: helper = "jabu_mul"; break;
                 case TOKEN_SLASH: helper = "jabu_div"; break;
+                case TOKEN_PERCENT: helper = "jabu_mod"; break;
                 default: break;
             }
             if (helper != NULL) {
@@ -1429,7 +1727,119 @@ static void indent(Gen *gen) {
 
 static void emit_block(Gen *gen, const Block *block);
 
+static int contains_try(const Expr *expr) {
+    if (expr == NULL) return 0;
+    if (expr->kind == EXPR_TRY || (expr->kind == EXPR_CATCH && expr->block != NULL)) return 1;
+    if (contains_try(expr->left) || contains_try(expr->right)) return 1;
+    for (int i = 0; i < expr->arg_count; i++) {
+        if (contains_try(expr->args[i])) return 1;
+        if (expr->kind == EXPR_MAP && contains_try(expr->keys[i])) return 1;
+    }
+    return 0;
+}
+
+static int leaves(const Block *block) {
+    if (block->count == 0) return 0;
+    StmtKind last = block->items[block->count - 1]->kind;
+    return last == STMT_RETURN || last == STMT_BREAK || last == STMT_CONTINUE;
+}
+
+/* Computes every "x?" and "catch e { ... }" of an expression before the statement that uses it,
+   leaving the function (or running the catch block) when there is an error or none. */
+static void hoist(Gen *gen, const Expr *expr, int value_used) {
+    if (expr == NULL) return;
+    if (expr->kind != EXPR_CATCH || expr->block == NULL) {
+        hoist(gen, expr->left, 1);
+        hoist(gen, expr->right, 1);
+        for (int i = 0; i < expr->arg_count; i++) {
+            if (expr->kind == EXPR_MAP) hoist(gen, expr->keys[i], 1);
+            hoist(gen, expr->args[i], 1);
+        }
+    } else {
+        hoist(gen, expr->left, 1);
+    }
+    if (expr->kind != EXPR_TRY && (expr->kind != EXPR_CATCH || expr->block == NULL)) return;
+    if (check_expr(gen, expr) == TYPE_ERROR) return;
+    if (gen->hoisted_count == 64) {
+        error(gen, expr->token.line, "too many '?' in one line%s%s", "", "");
+        return;
+    }
+
+    Type type = check_expr(gen, expr->left);
+    int id = gen->temp_count++;
+    gen->hoisted[gen->hoisted_count] = expr;
+    gen->hoisted_id[gen->hoisted_count++] = id;
+    indent(gen);
+    fprintf(gen->out, "%s hoisted_%d = ", c_type(type), id);
+    emit_value(gen, expr->left, type);
+    fprintf(gen->out, ";\n");
+
+    if (expr->kind == EXPR_TRY) {
+        indent(gen);
+        if (is_opt(type)) {
+            fprintf(gen->out, "if (!hoisted_%d.has) return ((%s){ 0 });\n", id, c_type(gen->return_type));
+        } else {
+            fprintf(gen->out, "if (!hoisted_%d.ok) return ((%s){ .ok = false, .error = hoisted_%d.error });\n", id,
+                    c_type(gen->return_type), id);
+        }
+        return;
+    }
+
+    /* catch e { ... } */
+    if (value_used && !leaves(expr->block)) {
+        error(gen, expr->token.line, "the 'catch' block must end with return, break or continue, or give a value with 'catch value'%s%s", "", "");
+    }
+    indent(gen);
+    fprintf(gen->out, "if (!hoisted_%d.ok) {\n", id);
+    gen->depth++;
+    if (expr->has_name) {
+        indent(gen);
+        fprintf(gen->out, "%s const v_%s = hoisted_%d.error;\n", c_type(fail_of(type)), text(expr->name, 1), id);
+        declare(gen, expr->name, fail_of(type), 0);
+    }
+    gen->depth--;
+    emit_block(gen, expr->block);
+    drop_locals(gen, gen->depth + 1);
+    indent(gen);
+    fprintf(gen->out, "}\n");
+}
+
+static void emit_stmt_inner(Gen *gen, const Stmt *stmt);
+
 static void emit_stmt(Gen *gen, const Stmt *stmt) {
+    int hoisted_base = gen->hoisted_count;
+    const Expr *catch_base = gen->catch_root;
+    const Expr *root = stmt->kind == STMT_LET || stmt->kind == STMT_ASSIGN || stmt->kind == STMT_EXPR ? stmt->value : NULL;
+    gen->catch_root = root != NULL && root->kind == EXPR_CATCH && root->block != NULL ? root : NULL;
+
+    switch (stmt->kind) {
+        case STMT_LET:
+        case STMT_ASSIGN:
+        case STMT_RETURN:
+        case STMT_IF:
+            hoist(gen, stmt->value, !(stmt->kind == STMT_EXPR));
+            break;
+        case STMT_EXPR:
+            hoist(gen, stmt->value, 0);
+            break;
+        case STMT_FOR:
+            hoist(gen, stmt->from, 1);
+            hoist(gen, stmt->to, 1);
+            break;
+        case STMT_WHILE:
+            if (contains_try(stmt->value)) {
+                error(gen, stmt->line, "'?' and 'catch' can't be in a while condition: compute the value before the loop%s%s", "", "");
+            }
+            break;
+        default:
+            break;
+    }
+    emit_stmt_inner(gen, stmt);
+    gen->hoisted_count = hoisted_base;
+    gen->catch_root = catch_base;
+}
+
+static void emit_stmt_inner(Gen *gen, const Stmt *stmt) {
     switch (stmt->kind) {
         case STMT_LET: {
             Type type = check_expr(gen, stmt->value);
@@ -1446,6 +1856,9 @@ static void emit_stmt(Gen *gen, const Stmt *stmt) {
                 type = TYPE_ERROR;
             } else if (type == TYPE_EMPTY_MAP) {
                 error(gen, stmt->line, "an empty map needs a type, like 'var %s: {str: int} = {}'", text(stmt->name, 0), "");
+                type = TYPE_ERROR;
+            } else if (type == TYPE_NONE) {
+                error(gen, stmt->line, "none needs a type, like 'var %s: int? = none'", text(stmt->name, 0), "");
                 type = TYPE_ERROR;
             }
             indent(gen);
@@ -1502,14 +1915,44 @@ static void emit_stmt(Gen *gen, const Stmt *stmt) {
             break;
         }
 
-        case STMT_EXPR:
-            check_expr(gen, stmt->value);
+        case STMT_EXPR: {
+            Type type = check_expr(gen, stmt->value);
+            if (is_res(type)) {
+                error(gen, stmt->line, "this can fail: handle the error with '?' or 'catch'%s%s", "", "");
+            }
+            if (stmt->value->kind == EXPR_TRY || stmt->value->kind == EXPR_CATCH) break; /* already computed */
             indent(gen);
             emit_expr(gen, stmt->value);
             fprintf(gen->out, ";\n");
             break;
+        }
 
         case STMT_RETURN: {
+            const Expr *value = stmt->value;
+            if (value != NULL && value->kind == EXPR_CALL && value->left->kind == EXPR_NAME &&
+                token_is(value->left->token, "error") && find_fn(gen, value->left->token) == NULL &&
+                find_local(gen, value->left->token) == NULL) {
+                /* return error(...) */
+                if (!is_res(gen->return_type)) {
+                    error(gen, stmt->line, "this function can't fail: add '! str' to its return type to return an error%s%s", "", "");
+                    break;
+                }
+                if (value->arg_count != 1) {
+                    error(gen, stmt->line, "error(...) takes one value%s%s", "", "");
+                    break;
+                }
+                expect_type(gen, stmt->line, fail_of(gen->return_type), check_expr(gen, value->args[0]));
+                indent(gen);
+                fprintf(gen->out, "return ((%s){ .ok = false, .error = ", c_type(gen->return_type));
+                emit_value(gen, value->args[0], fail_of(gen->return_type));
+                fprintf(gen->out, " });\n");
+                break;
+            }
+            if (value == NULL && is_res(gen->return_type) && ok_of(gen->return_type) == TYPE_VOID) {
+                indent(gen);
+                fprintf(gen->out, "return ((%s){ .ok = true });\n", c_type(gen->return_type));
+                break;
+            }
             Type type = stmt->value != NULL ? check_expr(gen, stmt->value) : TYPE_VOID;
             if (!assignable(gen->return_type, type)) {
                 error(gen, stmt->line, "this function returns %s but got %s", type_name(gen->return_type), type_name(type));
@@ -1526,6 +1969,44 @@ static void emit_stmt(Gen *gen, const Stmt *stmt) {
         }
 
         case STMT_IF: {
+            if (stmt->is_let) {
+                /* if let name = optional { ... } else { ... } */
+                Type type = check_expr(gen, stmt->value);
+                if (type != TYPE_ERROR && !is_opt(type)) {
+                    error(gen, stmt->line, "'if let' needs an optional value (like int?), got %s%s", type_name(type), "");
+                    break;
+                }
+                int id = gen->temp_count++;
+                indent(gen);
+                fprintf(gen->out, "{\n");
+                gen->depth++;
+                indent(gen);
+                fprintf(gen->out, "%s const maybe_%d = ", c_type(type), id);
+                emit_value(gen, stmt->value, type);
+                fprintf(gen->out, ";\n");
+                indent(gen);
+                fprintf(gen->out, "if (maybe_%d.has) {\n", id);
+                gen->depth++;
+                indent(gen);
+                fprintf(gen->out, "%s const v_%s = maybe_%d.value;\n", c_type(inner_of(type)), text(stmt->name, 1), id);
+                declare(gen, stmt->name, inner_of(type), 0);
+                gen->depth--;
+                emit_block(gen, &stmt->body);
+                drop_locals(gen, gen->depth + 1);
+                indent(gen);
+                fprintf(gen->out, "}");
+                if (stmt->has_else) {
+                    fprintf(gen->out, " else {\n");
+                    emit_block(gen, &stmt->else_body);
+                    indent(gen);
+                    fprintf(gen->out, "}");
+                }
+                fprintf(gen->out, "\n");
+                gen->depth--;
+                indent(gen);
+                fprintf(gen->out, "}\n");
+                break;
+            }
             Type type = check_expr(gen, stmt->value);
             if (type != TYPE_ERROR && type != TYPE_BOOL) {
                 error(gen, stmt->line, "'if' needs a bool but got %s%s", type_name(type), "");
@@ -1740,6 +2221,7 @@ static const char *runtime[] = {
     "    }\n",
     "    return a * b;\n",
     "}\n",
+    "static inline int64_t jabu_mod(int64_t a, int64_t b) { if (b == 0) jabu_panic(\"division by zero\"); if (b == -1) return 0; return a % b; }\n",
     "static inline int64_t jabu_div(int64_t a, int64_t b) { if (b == 0) jabu_panic(\"division by zero\"); if (a == INT64_MIN && b == -1) jabu_panic(\"number too big (overflow)\"); return a / b; }\n",
     "static inline void jabu_check_index(int64_t i, int64_t length) {\n"
     "    if (i < 0 || i >= length) {\n"
@@ -1755,7 +2237,8 @@ static const char *runtime[] = {
     "static inline void jabu_print_int(int64_t v) { jabu_write_int(v); putchar('\\n'); }\n",
     "static inline void jabu_print_bool(bool v) { jabu_write_bool(v); putchar('\\n'); }\n",
     "static inline void jabu_print_str(const char *v) { jabu_write_str(v); putchar('\\n'); }\n",
-    "static inline char *jabu_alloc(size_t size) { char *p = malloc(size); if (p == NULL) jabu_panic(\"out of memory\"); return p; }\n",
+    "@gc\n",
+    "static inline char *jabu_alloc(size_t size) { return jabu_gc_alloc(size); }\n",
     "static inline const char *jabu_concat_n(int count, ...) {\n",
     "    va_list args, again;\n",
     "    va_start(args, count);\n",
@@ -1782,7 +2265,7 @@ static const char *runtime[] = {
     "    char *line = jabu_alloc(size);\n",
     "    int c;\n",
     "    while ((c = getchar()) != EOF && c != '\\n') {\n",
-    "        if (length + 1 >= size) { size *= 2; char *bigger = realloc(line, size); if (bigger == NULL) jabu_panic(\"out of memory\"); line = bigger; }\n",
+    "        if (length + 1 >= size) { size *= 2; line = jabu_gc_realloc(line, size); }\n",
     "        line[length++] = (char)c;\n",
     "    }\n",
     "    if (length > 0 && line[length - 1] == '\\r') length--;\n",
@@ -1856,6 +2339,34 @@ static int check_structs(Gen *gen) {
     return ok;
 }
 
+static int emit_struct(Gen *gen, int index, int *state);
+
+/* optN and resN hold their values directly, so the structs inside them come first. */
+static char opt_done[MAX_OPT_TYPES];
+static char res_done[MAX_RES_TYPES];
+
+static int emit_wrapper(Gen *gen, Type type, int *state) {
+    if (is_struct(type)) return emit_struct(gen, type - TYPE_STRUCT, state);
+    if (is_opt(type)) {
+        if (opt_done[type - TYPE_OPT]) return 1;
+        if (!emit_wrapper(gen, inner_of(type), state)) return 0;
+        opt_done[type - TYPE_OPT] = 1;
+        fprintf(gen->out, "struct %s {\n    bool has;\n", c_type(type));
+        fprintf(gen->out, "    %s value;\n};\n\n", c_type(inner_of(type)));
+        return 1;
+    }
+    if (is_res(type)) {
+        if (res_done[type - TYPE_RES]) return 1;
+        if (!emit_wrapper(gen, ok_of(type), state) || !emit_wrapper(gen, fail_of(type), state)) return 0;
+        res_done[type - TYPE_RES] = 1;
+        fprintf(gen->out, "struct %s {\n    bool ok;\n", c_type(type));
+        if (ok_of(type) != TYPE_VOID) fprintf(gen->out, "    %s value;\n", c_type(ok_of(type)));
+        fprintf(gen->out, "    %s error;\n};\n\n", c_type(fail_of(type)));
+        return 1;
+    }
+    return 1;
+}
+
 static int emit_struct(Gen *gen, int index, int *state) {
     if (state[index] == 2) return 1;
     const StructDecl *decl = &gen->program->structs[index];
@@ -1868,7 +2379,7 @@ static int emit_struct(Gen *gen, int index, int *state) {
 
     for (int f = 0; f < decl->field_count; f++) {
         Type type = type_from_token(gen, decl->fields[f].type);
-        if (is_struct(type) && !emit_struct(gen, type - TYPE_STRUCT, state)) return 0;
+        if ((is_struct(type) || is_opt(type) || is_res(type)) && !emit_wrapper(gen, type, state)) return 0;
     }
 
     fprintf(gen->out, "struct s_%s {\n", c_name(decl->name, 0));
@@ -1892,6 +2403,8 @@ static void write_text_of(Gen *gen, Type type, const char *value) {
     } else if (type == TYPE_STR) {
         fprintf(gen->out, "jabu_concat_n(3, \"\\\"\", %s, \"\\\"\")", value);
     } else if (is_fn(type)) {
+        fprintf(gen->out, "\"<%s>\"", type_name(type));
+    } else if (is_res(type)) {
         fprintf(gen->out, "\"<%s>\"", type_name(type));
     } else {
         fprintf(gen->out, "%s(%s)", text_func(type), value);
@@ -1985,8 +2498,7 @@ static void emit_list_functions(Gen *gen, Type list) {
     fprintf(out, "static void %s(%s *list, %s value) {\n", list_name(list, "add_"), l, e);
     fprintf(out, "    if (list->length == list->capacity) {\n");
     fprintf(out, "        int64_t capacity = list->capacity == 0 ? 4 : list->capacity * 2;\n");
-    fprintf(out, "        %s *items = realloc(list->items, (size_t)capacity * sizeof(%s));\n", e, e);
-    fprintf(out, "        if (items == NULL) jabu_panic(\"out of memory\");\n");
+    fprintf(out, "        %s *items = jabu_gc_realloc(list->items, (size_t)capacity * sizeof(%s));\n", e, e);
     fprintf(out, "        list->items = items;\n        list->capacity = capacity;\n    }\n");
     fprintf(out, "    list->items[list->length++] = value;\n}\n\n");
 
@@ -2050,6 +2562,8 @@ static void emit_map_prototypes(Gen *gen, Type map) {
     fprintf(out, "static const char *str_%s(%s map);\n", m, m);
     fprintf(out, "static %s keys_%s(%s map);\n", kl, m, m);
     fprintf(out, "static %s values_%s(%s map);\n", vl, m, m);
+    Type maybe = find_opt(value_of(map));
+    if (maybe != TYPE_ERROR) fprintf(out, "static %s getopt_%s(%s map, %s key);\n", c_type(maybe), m, m, k);
 }
 
 /* A map keeps its keys and values in the order they were added, and an index of
@@ -2085,8 +2599,7 @@ static void emit_map_functions(Gen *gen, Type map) {
     fprintf(out, "    map->slots[i] = position + 1;\n}\n\n");
 
     fprintf(out, "static void reindex_%s(%s *map, int64_t slot_count) {\n", m, m);
-    fprintf(out, "    int64_t *slots = calloc((size_t)slot_count, sizeof(int64_t));\n");
-    fprintf(out, "    if (slots == NULL) jabu_panic(\"out of memory\");\n");
+    fprintf(out, "    int64_t *slots = jabu_gc_alloc((size_t)slot_count * sizeof(int64_t));\n");
     fprintf(out, "    map->slots = slots;\n    map->slot_count = slot_count;\n");
     fprintf(out, "    for (int64_t p = 0; p < map->length; p++) index_%s(map, p);\n}\n\n", m);
 
@@ -2095,10 +2608,10 @@ static void emit_map_functions(Gen *gen, Type map) {
     fprintf(out, "    if (found >= 0) {\n        map->values[found] = value;\n        return;\n    }\n");
     fprintf(out, "    if (map->length == map->capacity) {\n");
     fprintf(out, "        int64_t capacity = map->capacity == 0 ? 4 : map->capacity * 2;\n");
-    fprintf(out, "        %s *keys = realloc(map->keys, (size_t)capacity * sizeof(%s));\n", k, k);
-    fprintf(out, "        if (keys == NULL) jabu_panic(\"out of memory\");\n        map->keys = keys;\n");
-    fprintf(out, "        %s *values = realloc(map->values, (size_t)capacity * sizeof(%s));\n", v, v);
-    fprintf(out, "        if (values == NULL) jabu_panic(\"out of memory\");\n        map->values = values;\n");
+    fprintf(out, "        %s *keys = jabu_gc_realloc(map->keys, (size_t)capacity * sizeof(%s));\n", k, k);
+    fprintf(out, "        map->keys = keys;\n");
+    fprintf(out, "        %s *values = jabu_gc_realloc(map->values, (size_t)capacity * sizeof(%s));\n", v, v);
+    fprintf(out, "        map->values = values;\n");
     fprintf(out, "        map->capacity = capacity;\n    }\n");
     fprintf(out, "    map->keys[map->length] = key;\n    map->values[map->length] = value;\n    map->length++;\n");
     fprintf(out, "    if (map->length * 2 > map->slot_count) {\n");
@@ -2146,10 +2659,85 @@ static void emit_map_functions(Gen *gen, Type map) {
     fprintf(out, "static %s keys_%s(%s map) {\n    %s result = { 0 };\n", kl, m, m, kl);
     fprintf(out, "    for (int64_t i = 0; i < map.length; i++) %s(&result, map.keys[i]);\n    return result;\n}\n\n",
             list_name(list_of(key), "add_"));
+    Type maybe = find_opt(value);
+    if (maybe != TYPE_ERROR) {
+        char o[64];
+        snprintf(o, sizeof(o), "%s", c_type(maybe));
+        fprintf(out, "static %s getopt_%s(%s map, %s key) {\n    %s result = { 0 };\n", o, m, m, k, o);
+        fprintf(out, "    int64_t found = find_%s(map, key);\n    if (found < 0) return result;\n", m);
+        fprintf(out, "    result.has = true;\n    result.value = ");
+        write_copy_of(gen, value, "map.values[found]");
+        fprintf(out, ";\n    return result;\n}\n\n");
+    }
     fprintf(out, "static %s values_%s(%s map) {\n    %s result = { 0 };\n", vl, m, m, vl);
     fprintf(out, "    for (int64_t i = 0; i < map.length; i++) %s(&result, ", list_name(list_of(value), "add_"));
     write_copy_of(gen, value, "map.values[i]");
     fprintf(out, ");\n    return result;\n}\n\n");
+}
+
+static void emit_wrapper_prototypes(Gen *gen) {
+    FILE *out = gen->out;
+    for (int i = 0; i < opt_type_count; i++) {
+        Type type = TYPE_OPT + i;
+        char o[64], t[160];
+        snprintf(o, sizeof(o), "%s", c_type(type));
+        snprintf(t, sizeof(t), "%s", c_type(inner_of(type)));
+        fprintf(out, "static const char *str_%s(%s o);\n", o, o);
+        fprintf(out, "static %s or_%s(%s o, %s fallback);\n", t, o, o, t);
+        if (needs_copy(type)) fprintf(out, "static %s copy_%s(%s o);\n", o, o, o);
+    }
+    for (int i = 0; i < res_type_count; i++) {
+        Type type = TYPE_RES + i;
+        char r[64];
+        snprintf(r, sizeof(r), "%s", c_type(type));
+        if (ok_of(type) != TYPE_VOID) {
+            fprintf(out, "static %s catch_%s(%s r, %s fallback);\n", c_type(ok_of(type)), r, r, c_type(ok_of(type)));
+        }
+        if (needs_copy(type)) fprintf(out, "static %s copy_%s(%s r);\n", r, r, r);
+    }
+}
+
+static void emit_wrapper_functions(Gen *gen) {
+    FILE *out = gen->out;
+    for (int i = 0; i < opt_type_count; i++) {
+        Type type = TYPE_OPT + i;
+        char o[64], t[160];
+        snprintf(o, sizeof(o), "%s", c_type(type));
+        snprintf(t, sizeof(t), "%s", c_type(inner_of(type)));
+        fprintf(out, "static const char *str_%s(%s o) {\n    if (!o.has) return \"none\";\n    return ", o, o);
+        write_text_of(gen, inner_of(type), "o.value");
+        fprintf(out, ";\n}\n\n");
+        fprintf(out, "static %s or_%s(%s o, %s fallback) {\n    return o.has ? o.value : fallback;\n}\n\n", t, o, o, t);
+        if (needs_copy(type)) {
+            fprintf(out, "static %s copy_%s(%s o) {\n    if (o.has) o.value = ", o, o, o);
+            write_copy_of(gen, inner_of(type), "o.value");
+            fprintf(out, ";\n    return o;\n}\n\n");
+        }
+    }
+    for (int i = 0; i < res_type_count; i++) {
+        Type type = TYPE_RES + i;
+        char r[64];
+        snprintf(r, sizeof(r), "%s", c_type(type));
+        if (ok_of(type) != TYPE_VOID) {
+            char v[160];
+            snprintf(v, sizeof(v), "%s", c_type(ok_of(type)));
+            fprintf(out, "static %s catch_%s(%s r, %s fallback) {\n    return r.ok ? r.value : fallback;\n}\n\n", v, r, r, v);
+        }
+        if (needs_copy(type)) {
+            fprintf(out, "static %s copy_%s(%s r) {\n", r, r, r);
+            if (ok_of(type) != TYPE_VOID && needs_copy(ok_of(type))) {
+                fprintf(out, "    if (r.ok) r.value = ");
+                write_copy_of(gen, ok_of(type), "r.value");
+                fprintf(out, ";\n");
+            }
+            if (needs_copy(fail_of(type))) {
+                fprintf(out, "    if (!r.ok) r.error = ");
+                write_copy_of(gen, fail_of(type), "r.error");
+                fprintf(out, ";\n");
+            }
+            fprintf(out, "    return r;\n}\n\n");
+        }
+    }
 }
 
 static void emit_functions(Gen *gen) {
@@ -2180,7 +2768,9 @@ static void emit_functions(Gen *gen) {
         emit_block(gen, &fn->body);
         gen->depth++;
 
-        if (gen->return_type != TYPE_VOID) {
+        if (is_res(gen->return_type) && ok_of(gen->return_type) == TYPE_VOID) {
+            fprintf(out, "    return ((%s){ .ok = true });\n", c_type(gen->return_type));
+        } else if (gen->return_type != TYPE_VOID) {
             fprintf(out, "    jabu_panic(\"function '%s' ended without returning a value\");\n", text(fn->name, 0));
         }
         end_scope(gen);
@@ -2225,6 +2815,8 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
     list_type_count = 0;
     fn_type_count = 0;
     map_type_count = 0;
+    opt_type_count = 0;
+    res_type_count = 0;
     if (!check_structs(&gen)) return 0;
 
 #ifdef _WIN32
@@ -2244,7 +2836,11 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
     if (gen.had_error) return 0;
 
     for (int i = 0; runtime[i] != NULL; i++) {
-        fputs(runtime[i], out);
+        if (strcmp(runtime[i], "@gc\n") == 0) {
+            for (int g = 0; gc_runtime[g] != NULL; g++) fputs(gc_runtime[g], out);
+        } else {
+            fputs(runtime[i], out);
+        }
     }
 
     for (int i = 0; i < program->struct_count; i++) {
@@ -2257,6 +2853,14 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
     }
     for (int i = 0; i < map_type_count; i++) {
         const char *name = c_type(TYPE_MAP + i);
+        fprintf(out, "typedef struct %s %s;\n", name, name);
+    }
+    for (int i = 0; i < opt_type_count; i++) {
+        const char *name = c_type(TYPE_OPT + i);
+        fprintf(out, "typedef struct %s %s;\n", name, name);
+    }
+    for (int i = 0; i < res_type_count; i++) {
+        const char *name = c_type(TYPE_RES + i);
         fprintf(out, "typedef struct %s %s;\n", name, name);
     }
     for (int i = 0; i < fn_type_count; i++) {
@@ -2283,13 +2887,18 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
     }
 
     int *state = calloc((size_t)program->struct_count + 1, sizeof(int));
+    memset(opt_done, 0, sizeof(opt_done));
+    memset(res_done, 0, sizeof(res_done));
     for (int i = 0; i < program->struct_count; i++) {
         if (!emit_struct(&gen, i, state)) {
             free(state);
             return 0;
         }
     }
+    for (int i = 0; i < opt_type_count; i++) emit_wrapper(&gen, TYPE_OPT + i, state);
+    for (int i = 0; i < res_type_count; i++) emit_wrapper(&gen, TYPE_RES + i, state);
     free(state);
+    if (gen.had_error) return 0;
 
     for (int i = 0; i < program->struct_count; i++) {
         Type type = TYPE_STRUCT + i;
@@ -2305,6 +2914,7 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
     for (int i = 0; i < map_type_count; i++) {
         emit_map_prototypes(&gen, TYPE_MAP + i);
     }
+    emit_wrapper_prototypes(&gen);
     fprintf(out, "\n");
 
     for (int i = 0; i < list_type_count; i++) {
@@ -2313,6 +2923,7 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
     for (int i = 0; i < map_type_count; i++) {
         emit_map_functions(&gen, TYPE_MAP + i);
     }
+    emit_wrapper_functions(&gen);
     for (int i = 0; i < program->struct_count; i++) {
         emit_struct_to_text(&gen, &program->structs[i]);
         emit_struct_copy(&gen, i);
@@ -2320,6 +2931,6 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
 
     emit_functions(&gen);
 
-    fprintf(out, "int main(void) {\n#ifdef _WIN32\n    SetConsoleOutputCP(65001);\n    SetConsoleCP(65001);\n#endif\n    f_main();\n    return 0;\n}\n");
+    fprintf(out, "int main(void) {\n    char jabu_stack_base;\n    jabu_gc_init(&jabu_stack_base);\n#ifdef _WIN32\n    SetConsoleOutputCP(65001);\n    SetConsoleCP(65001);\n#endif\n    f_main();\n    return 0;\n}\n");
     return !gen.had_error;
 }

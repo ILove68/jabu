@@ -338,6 +338,7 @@ static int is_variable(Token name) {
 }
 
 static void rename_expr(const Module *module, Expr *expr);
+static void rename_block(const Module *module, Block *block);
 
 static void rename_exprs(const Module *module, Expr **exprs, int count) {
     for (int i = 0; i < count; i++) rename_expr(module, exprs[i]);
@@ -371,6 +372,13 @@ static void rename_expr(const Module *module, Expr *expr) {
     rename_expr(module, expr->right);
     rename_exprs(module, expr->args, expr->arg_count);
     if (expr->kind == EXPR_MAP) rename_exprs(module, expr->keys, expr->arg_count);
+    if (expr->block != NULL) {
+        /* catch e { ... } */
+        int before = scope_count;
+        if (expr->has_name) declare(expr->name);
+        rename_block(module, expr->block);
+        scope_count = before;
+    }
     if (expr->kind == EXPR_STRUCT) {
         expr->token = rename_type_name(module, expr->token);
     }
@@ -395,7 +403,12 @@ static void rename_block(const Module *module, Block *block) {
         rename_expr(module, stmt->value);
         rename_expr(module, stmt->from);
         rename_expr(module, stmt->to);
-        if (stmt->kind == STMT_FOR) {
+        if (stmt->kind == STMT_IF && stmt->is_let) {
+            int before = scope_count;
+            declare(stmt->name);
+            rename_block(module, &stmt->body);
+            scope_count = before;
+        } else if (stmt->kind == STMT_FOR) {
             int before = scope_count;
             declare(stmt->name);
             if (stmt->has_second) declare(stmt->second);

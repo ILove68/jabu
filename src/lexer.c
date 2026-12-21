@@ -12,6 +12,10 @@ static const Keyword keywords[] = {
     { "import", TOKEN_IMPORT },
     { "pub", TOKEN_PUB },
     { "as", TOKEN_AS },
+    { "none", TOKEN_NONE },
+    { "catch", TOKEN_CATCH },
+    { "and", TOKEN_AND },
+    { "or", TOKEN_OR },
     { "struct", TOKEN_STRUCT },
     { "let", TOKEN_LET },
     { "var", TOKEN_VAR },
@@ -33,6 +37,10 @@ static const char *kind_names[] = {
     [TOKEN_IMPORT] = "IMPORT",
     [TOKEN_PUB] = "PUB",
     [TOKEN_AS] = "AS",
+    [TOKEN_NONE] = "NONE",
+    [TOKEN_CATCH] = "CATCH",
+    [TOKEN_AND] = "AND",
+    [TOKEN_OR] = "OR",
     [TOKEN_STRUCT] = "STRUCT",
     [TOKEN_LET] = "LET",
     [TOKEN_VAR] = "VAR",
@@ -63,6 +71,9 @@ static const char *kind_names[] = {
     [TOKEN_MINUS] = "MINUS",
     [TOKEN_STAR] = "STAR",
     [TOKEN_SLASH] = "SLASH",
+    [TOKEN_PERCENT] = "PERCENT",
+    [TOKEN_QUESTION] = "QUESTION",
+    [TOKEN_QUESTION_QUESTION] = "QUESTION_QUESTION",
     [TOKEN_EQUAL] = "EQUAL",
     [TOKEN_EQUAL_EQUAL] = "EQUAL_EQUAL",
     [TOKEN_BANG] = "BANG",
@@ -203,6 +214,8 @@ Token lexer_next(Lexer *lexer) {
         case '-': return make_token(lexer, TOKEN_MINUS, 1);
         case '*': return make_token(lexer, TOKEN_STAR, 1);
         case '/': return make_token(lexer, TOKEN_SLASH, 1);
+        case '%': return make_token(lexer, TOKEN_PERCENT, 1);
+        case '?': return lexer->current[1] == '?' ? make_token(lexer, TOKEN_QUESTION_QUESTION, 2) : make_token(lexer, TOKEN_QUESTION, 1);
         case '=': return one_or_two(lexer, TOKEN_EQUAL, TOKEN_EQUAL_EQUAL);
         case '!': return one_or_two(lexer, TOKEN_BANG, TOKEN_BANG_EQUAL);
         case '<': return one_or_two(lexer, TOKEN_LESS, TOKEN_LESS_EQUAL);

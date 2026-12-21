@@ -124,7 +124,11 @@ See the list and how to publish yours at [jabulang/packages](https://github.com/
 | Loops | `for i in 1 to 10`, `while`, `break`, `continue` |
 | Structs | `struct User { name: str }` and `User { name: "Ana" }` |
 | Lists | `[1, 2, 3]`, `[int]`, `xs[0]`, `.add()`, `.remove()`, `.has()`, `for x in xs`, `for i, x in xs` |
-| Maps | `{"Ana": 20}`, `{str: int}`, `ages["Ana"]`, `.has()`, `.remove()`, `for name, age in ages` |
+| Maps | `{"Ana": 20}`, `{str: int}`, `ages["Ana"]`, `.get()`, `.has()`, `.remove()`, `for name, age in ages` |
+| Optionals | `int?`, `none`, `value ?? 0`, `if let x = value { }` |
+| Errors | `fn divide(a: int, b: int): int ! str`, `return error("...")`, `divide(1, 0)?`, `catch` |
+| Operators | `+ - * / %`, `== != < <= > >=`, `and`, `or`, `!` |
+| Memory | freed on its own by a garbage collector, like Go |
 | Text | `"Hi, {name}!"`, `+`, `.length`, `.upper()`, `.lower()`, `.trim()`, `.has()`, and `\n`, `\"`, `\e` |
 | Input and output | `print(x)` and `input("question")` |
 | Modules | `import math`, `import "lib/math" as m`, `math.double(2)`, and `pub fn` to export |

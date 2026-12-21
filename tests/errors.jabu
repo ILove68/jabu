@@ -1,0 +1,49 @@
+struct User {
+    name: str
+    email: str?
+}
+
+fn divide(a: int, b: int): int ! str {
+    if b == 0 {
+        return error("division by zero")
+    }
+    return a / b
+}
+
+fn average(values: [int]): int ! str {
+    var sum = 0
+    for v in values {
+        sum = sum + v
+    }
+    let result = divide(sum, values.length)?
+    return result
+}
+
+fn save(name: str): ! str {
+    if name == "" {
+        return error("empty name")
+    }
+    print("saved {name}")
+}
+
+fn find(users: {str: User}, name: str): User? {
+    return users.get(name)
+}
+
+fn first_email(users: {str: User}, name: str): str? {
+    let user = find(users, name)?
+    return user.email
+}
+
+fn main() {
+    print(divide(10, 2) catch 0)
+    print(divide(10, 0) catch -1)
+
+    let a = average([1, 2, 3]) catch 0
+    print(a)
+    let b = average([]) catch e {
+        print("failed: {e}")
+        return
+    }
+    print(b)
+}

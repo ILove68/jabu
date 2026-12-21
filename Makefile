@@ -1,4 +1,4 @@
-VERSION := 0.8.1
+VERSION := 0.9.0
 
 CC      ?= cc
 CFLAGS  := -std=c11 -Wall -Wextra -pedantic -DJABU_VERSION=\"$(VERSION)\"
@@ -10,7 +10,7 @@ WIN_CC  ?= x86_64-w64-mingw32-gcc
 WIN_DIST := jabu-$(VERSION)-windows-x86_64
 TCC_URL := https://download.savannah.gnu.org/releases/tinycc/tcc-0.9.27-win64-bin.zip
 
-.PHONY: all debug test install uninstall dist dist-windows clean
+.PHONY: all debug runtime test install uninstall dist dist-windows clean
 
 all: build/jabu
 
@@ -21,6 +21,9 @@ build/jabu: $(SOURCES) $(HEADERS)
 debug: $(SOURCES) $(HEADERS)
 	@mkdir -p build
 	$(CC) $(CFLAGS) -g -fsanitize=address,undefined $(SOURCES) -o build/jabu
+
+runtime:
+	python3 tools/embed_runtime.py
 
 test: build/jabu
 	@failed=0; \
