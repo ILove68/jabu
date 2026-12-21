@@ -113,7 +113,8 @@ Veja a lista e como publicar o seu em [jabulang/packages](https://github.com/jab
 | Condições | `if`, `else if`, `else` |
 | Repetição | `for i in 1 to 10`, `while`, `break`, `continue` |
 | Structs | `struct User { name: str }` e `User { name: "Ana" }` |
-| Listas | `[1, 2, 3]`, `[int]`, `xs[0]`, `.add()`, `.remove()`, `.has()`, `for x in xs` |
+| Listas | `[1, 2, 3]`, `[int]`, `xs[0]`, `.add()`, `.remove()`, `.has()`, `for x in xs`, `for i, x in xs` |
+| Mapas | `{"Ana": 20}`, `{str: int}`, `idades["Ana"]`, `.has()`, `.remove()`, `for nome, idade in idades` |
 | Texto | `"Olá, {nome}!"`, `+`, `.length`, `.upper()`, `.lower()`, `.trim()`, `.has()`, e `\n`, `\"`, `\e` |
 | Entrada e saída | `print(x)` e `input("pergunta")` |
 | Módulos | `import math`, `import "lib/math" as m`, `math.dobro(2)`, e `pub fn` para exportar |

@@ -1,0 +1,24 @@
+// A map keeps values by a key, like a contact list keeps phones by name.
+
+fn main() {
+    var ages = {"Ana": 20, "Bia": 25}
+
+    ages["Caio"] = 30        // adds a new key
+    ages["Ana"] = 21         // changes a key that already exists
+
+    print(ages["Bia"])       // 25
+    print(ages.length)       // 3
+
+    if ages.has("Caio") {
+        print("Caio is here")
+    }
+
+    for name, age in ages {
+        print("{name} is {age}")
+    }
+
+    // An empty map needs its type: keys are str, values are int.
+    var stock: {str: int} = {}
+    stock["coffee"] = 10
+    print(stock)
+}

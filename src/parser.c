@@ -283,6 +283,26 @@ static Expr *parse_primary(Parser *parser) {
         return inner;
     }
 
+    if (match(parser, TOKEN_LBRACE)) {
+        /* {"Ana": 20, "Bia": 25} */
+        Expr *map = new_expr(parser, EXPR_MAP, parser->previous);
+        int capacity = 0;
+        int key_capacity = 0;
+        while (!check(parser, TOKEN_RBRACE) && !check(parser, TOKEN_EOF)) {
+            Expr *key = parse_expr(parser);
+            expect(parser, TOKEN_COLON, "expected ':' between the key and the value");
+            Expr *value = parse_expr(parser);
+            map->keys = grow(parser, map->keys, map->arg_count, &key_capacity, sizeof(Expr *));
+            map->keys[map->arg_count] = key;
+            map->args = grow(parser, map->args, map->arg_count, &capacity, sizeof(Expr *));
+            map->args[map->arg_count++] = value;
+            if (!match(parser, TOKEN_COMMA)) break;
+            if (parser->panic) break;
+        }
+        expect(parser, TOKEN_RBRACE, "expected '}' after the map");
+        return map;
+    }
+
     if (match(parser, TOKEN_LBRACKET)) {
         Expr *list = new_expr(parser, EXPR_LIST, parser->previous);
         int capacity = 0;
@@ -416,6 +436,17 @@ static Token parse_type(Parser *parser) {
         Token type = { TOKEN_IDENT, start.start, (int)(end.start + end.length - start.start), start.line };
         return type;
     }
+    if (match(parser, TOKEN_LBRACE)) {
+        /* {str: int} */
+        Token open = parser->previous;
+        parse_type(parser);
+        expect(parser, TOKEN_COLON, "expected ':' in the map type, like {str: int}");
+        parse_type(parser);
+        expect(parser, TOKEN_RBRACE, "expected '}' after the map type");
+        Token close = parser->previous;
+        Token type = { TOKEN_IDENT, open.start, (int)(close.start + close.length - open.start), open.line };
+        return type;
+    }
     if (match(parser, TOKEN_LBRACKET)) {
         Token open = parser->previous;
         parse_type(parser);
@@ -490,6 +521,11 @@ static Stmt *parse_for(Parser *parser) {
     Stmt *stmt = new_stmt(parser, STMT_FOR);
     expect(parser, TOKEN_IDENT, "expected a name after 'for'");
     stmt->name = parser->previous;
+    if (match(parser, TOKEN_COMMA)) {
+        expect(parser, TOKEN_IDENT, "expected a second name after ','");
+        stmt->second = parser->previous;
+        stmt->has_second = 1;
+    }
     expect(parser, TOKEN_IN, "expected 'in'");
     stmt->from = parse_expr(parser);
     if (match(parser, TOKEN_TO)) {

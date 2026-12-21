@@ -1,0 +1,29 @@
+{"Ana": 21, "Bia": 25, "Caio": 30}
+25
+3
+true
+false
+Ana tem 21 anos
+Bia tem 25 anos
+Caio tem 30 anos
+Ana
+Bia
+Caio
+{"Ana": 21, "Caio": 30}
+["Ana", "Caio"]
+[21, 30]
+{404: "not found", 200: "ok"}
+ok
+21
+User { name: "Vini", tags: ["dev", "admin"] }
+603729
+1000
+500
+false
+998001
+8
+0: a
+1: b
+2: c
+{}
+panic: key "nope" is not in the map

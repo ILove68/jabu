@@ -1,0 +1,11 @@
+tests/map_errors.jabu:3: error: 'ages' cannot change, declare it with 'var' instead of 'let'
+tests/map_errors.jabu:4: error: all values of a map must have the same type, expected int but got str
+tests/map_errors.jabu:5: error: all keys of a map must have the same type, expected int but got str
+tests/map_errors.jabu:6: error: an empty map needs a type, like 'var e: {str: int} = {}'
+tests/map_errors.jabu:7: error: map keys must be int or str, not bool
+tests/map_errors.jabu:8: error: the keys of this map are str, got int
+tests/map_errors.jabu:9: error: 'length' is not a function, use it without ()
+tests/map_errors.jabu:10: error: {str: int} has no 'nope'
+tests/map_errors.jabu:12: error: expected str but got int
+tests/map_errors.jabu:13: error: cannot compare {str: int} with == yet
+tests/map_errors.jabu:14: error: 'for' with a range takes one name, like 'for i in 1 to 10'

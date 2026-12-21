@@ -3,6 +3,21 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org). Before 1.0, any version may change the language.
 
+## [0.8.0] - 2026-12-21
+
+### Added
+
+- Maps: values found by a key. `{"Ana": 20, "Bia": 25}` is a `{str: int}`; keys are `int` or `str`.
+  `m[k]` reads (a missing key stops the program with a clear message), `m[k] = v` adds or changes,
+  and there are `.length`, `.has(k)`, `.remove(k)`, `.clear()`, `.keys()` and `.values()`.
+  A map keeps the order its keys were added, and finding a key stays fast with many keys.
+- `for key, value in map` and `for key in map`.
+- `for i, item in list` gives the position of each item.
+
+### Fixed
+
+- The name of a `for` is no longer visible after the loop.
+
 ## [0.7.1] - 2026-12-21
 
 ### Added
@@ -123,6 +138,7 @@ First public version.
 
 - Texts created while the program runs are only freed when it ends.
 
+[0.8.0]: https://github.com/jabulang/jabu/releases/tag/v0.8.0
 [0.7.1]: https://github.com/jabulang/jabu/releases/tag/v0.7.1
 [0.7.0]: https://github.com/jabulang/jabu/releases/tag/v0.7.0
 [0.6.0]: https://github.com/jabulang/jabu/releases/tag/v0.6.0

@@ -1,0 +1,16 @@
+fn main() {
+    let ages = {"Ana": 20}
+    ages["Bia"] = 3
+    var m = {"a": 1, "b": "x"}
+    var n = {1: 1, "b": 2}
+    var e = {}
+    var bad: {bool: int} = {}
+    print(ages[1])
+    print(ages.length())
+    print(ages.nope())
+    var ok = {"a": 1}
+    ok.has(1)
+    print(ok == ok)
+    for a, b in 1 to 3 {
+    }
+}

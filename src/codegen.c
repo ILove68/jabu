@@ -9,9 +9,11 @@ typedef enum {
     TYPE_BOOL,
     TYPE_STR,
     TYPE_EMPTY_LIST,
+    TYPE_EMPTY_MAP,
     TYPE_STRUCT = 100,
     TYPE_LIST = 10000,
-    TYPE_FN = 20000
+    TYPE_FN = 20000,
+    TYPE_MAP = 30000
 } BaseType;
 
 typedef int Type;
@@ -69,7 +71,51 @@ static FnType fn_types[MAX_FN_TYPES];
 static int fn_type_count = 0;
 
 static int is_fn(Type type) {
-    return type >= TYPE_FN && type - TYPE_FN < fn_type_count;
+    return type >= TYPE_FN && type < TYPE_MAP && type - TYPE_FN < fn_type_count;
+}
+
+static Type list_of(Type elem);
+static char *next_type_buffer(void);
+
+/* Map types, like {str: int}. Keys are int or str. */
+#define MAX_MAP_TYPES 256
+
+typedef struct {
+    Type key;
+    Type value;
+} MapType;
+
+static MapType map_types[MAX_MAP_TYPES];
+static int map_type_count = 0;
+
+static int is_map(Type type) {
+    return type >= TYPE_MAP && type - TYPE_MAP < map_type_count;
+}
+
+static Type key_of(Type type) {
+    return is_map(type) ? map_types[type - TYPE_MAP].key : TYPE_ERROR;
+}
+
+static Type value_of(Type type) {
+    return is_map(type) ? map_types[type - TYPE_MAP].value : TYPE_ERROR;
+}
+
+/* Also creates the list types for keys() and values(). */
+static Type map_of(Type key, Type value) {
+    for (int i = 0; i < map_type_count; i++) {
+        if (map_types[i].key == key && map_types[i].value == value) return TYPE_MAP + i;
+    }
+    if (map_type_count == MAX_MAP_TYPES) return TYPE_ERROR;
+    if (list_of(key) == TYPE_ERROR || list_of(value) == TYPE_ERROR) return TYPE_ERROR;
+    map_types[map_type_count].key = key;
+    map_types[map_type_count].value = value;
+    return TYPE_MAP + map_type_count++;
+}
+
+static const char *map_name(Type type, const char *prefix) {
+    char *buffer = next_type_buffer();
+    snprintf(buffer, sizeof(type_buffer[0]), "%sm%d", prefix, type - TYPE_MAP);
+    return buffer;
 }
 
 static const FnType *fn_of(Type type) {
@@ -171,6 +217,14 @@ static const char *fn_type_name(Type type) {
 
 static const char *type_name(Type type) {
     if (is_fn(type)) return fn_type_name(type);
+    if (is_map(type)) {
+        const char *key = type_name(key_of(type));
+        const char *value = type_name(value_of(type));
+        char *buffer = next_type_buffer();
+        snprintf(buffer, sizeof(type_buffer[0]), "{%.50s: %.60s}", key, value);
+        return buffer;
+    }
+    if (type == TYPE_EMPTY_MAP) return "empty map";
     if (is_struct(type)) return struct_text(type, "");
     if (is_list(type)) {
         const char *inner = type_name(elem_of(type));
@@ -196,6 +250,7 @@ static const char *list_name(Type type, const char *prefix) {
 }
 
 static const char *c_type(Type type) {
+    if (is_map(type)) return map_name(type, "");
     if (is_fn(type)) {
         char *buffer = next_type_buffer();
         snprintf(buffer, sizeof(type_buffer[0]), "fn%d", type - TYPE_FN);
@@ -317,6 +372,31 @@ static Type type_from_token(Gen *gen, Token token) {
     if (token.length >= 3 && memcmp(token.start, "fn", 2) == 0 && (token.start[2] == '(' || token.start[2] == ' ')) {
         return fn_type_from_token(gen, token);
     }
+    if (token.length > 0 && token.start[0] == '{') {
+        /* {str: int}: the ':' that is not inside another type */
+        const char *end = token.start + token.length - 1;
+        const char *colon = NULL;
+        int depth = 0;
+        for (const char *p = token.start + 1; p < end; p++) {
+            if (*p == '(' || *p == '[' || *p == '{') depth++;
+            else if (*p == ')' || *p == ']' || *p == '}') depth--;
+            else if (*p == ':' && depth == 0 && colon == NULL) colon = p;
+        }
+        if (colon == NULL) {
+            error(gen, token.line, "unknown type '%s'%s", text(token, 0), "");
+            return TYPE_ERROR;
+        }
+        Type key = type_from_token(gen, trimmed(token.start + 1, colon, token.line));
+        Type value = type_from_token(gen, trimmed(colon + 1, end, token.line));
+        if (key == TYPE_ERROR || value == TYPE_ERROR) return TYPE_ERROR;
+        if (key != TYPE_INT && key != TYPE_STR) {
+            error(gen, token.line, "map keys must be int or str, not %s%s", type_name(key), "");
+            return TYPE_ERROR;
+        }
+        Type map = map_of(key, value);
+        if (map == TYPE_ERROR) error(gen, token.line, "too many kinds of maps in one program%s%s", "", "");
+        return map;
+    }
     if (token.length > 0 && token.start[0] == '[') {
         const char *start = token.start + 1;
         const char *end = token.start + token.length - 1;
@@ -400,6 +480,13 @@ static void end_scope(Gen *gen) {
     gen->depth--;
 }
 
+/* Forgets the variables of a loop once its body is done. */
+static void drop_locals(Gen *gen, int depth) {
+    while (gen->local_count > 0 && gen->locals[gen->local_count - 1].depth >= depth) {
+        gen->local_count--;
+    }
+}
+
 static Type check_expr(Gen *gen, const Expr *expr);
 
 static int is_place(const Expr *expr) {
@@ -409,6 +496,7 @@ static int is_place(const Expr *expr) {
 static int assignable(Type wanted, Type given) {
     if (wanted == TYPE_ERROR || given == TYPE_ERROR) return 1;
     if (given == TYPE_EMPTY_LIST) return is_list(wanted);
+    if (given == TYPE_EMPTY_MAP) return is_map(wanted);
     return wanted == given;
 }
 
@@ -419,12 +507,12 @@ static void expect_type(Gen *gen, int line, Type wanted, Type given) {
 }
 
 static int needs_copy(Type type) {
-    if (is_list(type)) return 1;
+    if (is_list(type) || is_map(type)) return 1;
     if (!is_struct(type)) return 0;
     const StructDecl *decl = struct_of(type);
     for (int f = 0; f < decl->field_count; f++) {
         Token field_type = decl->fields[f].type;
-        if (field_type.length > 0 && field_type.start[0] == '[') return 1;
+        if (field_type.length > 0 && (field_type.start[0] == '[' || field_type.start[0] == '{')) return 1;
         for (int i = 0; i < current_program->struct_count; i++) {
             if (same_name(current_program->structs[i].name, field_type) && needs_copy(TYPE_STRUCT + i)) return 1;
         }
@@ -433,10 +521,12 @@ static int needs_copy(Type type) {
 }
 
 static const char *copy_func(Type type) {
+    if (is_map(type)) return map_name(type, "copy_");
     return is_list(type) ? list_name(type, "copy_") : struct_text(type, "copy_s_");
 }
 
 static const char *text_func(Type type) {
+    if (is_map(type)) return map_name(type, "str_");
     return is_list(type) ? list_name(type, "str_") : struct_text(type, "str_");
 }
 
@@ -462,6 +552,7 @@ static int check_changeable(Gen *gen, const Expr *place, int line) {
 static const char *str_fields[] = { "length", "bytes" };
 static const char *str_methods[] = { "upper", "lower", "trim", "has" };
 static const char *list_methods[] = { "add", "remove", "has", "clear" };
+static const char *map_methods[] = { "has", "remove", "clear", "keys", "values" };
 
 static int is_one_of(Token name, const char **list, int count) {
     for (int i = 0; i < count; i++) {
@@ -489,6 +580,16 @@ static Type check_field(Gen *gen, const Expr *expr) {
             return TYPE_ERROR;
         }
         return type_from_token(gen, field->type);
+    }
+
+    if (is_map(object)) {
+        if (token_is(name, "length")) return TYPE_INT;
+        if (is_one_of(name, map_methods, 5)) {
+            error(gen, name.line, "'%s' is a function, call it with %s()", text(name, 0), text(name, 1));
+            return TYPE_ERROR;
+        }
+        error(gen, name.line, "%s has no '%s'", type_name(object), text(name, 0));
+        return TYPE_ERROR;
     }
 
     if (is_list(object)) {
@@ -519,6 +620,32 @@ static Type check_method(Gen *gen, const Expr *expr) {
     Token name = field->token;
     Type object = check_expr(gen, field->left);
     if (object == TYPE_ERROR) return TYPE_ERROR;
+
+    if (is_map(object)) {
+        if (token_is(name, "length")) {
+            error(gen, name.line, "'%s' is not a function, use it without ()%s", text(name, 0), "");
+            return TYPE_ERROR;
+        }
+        if (!is_one_of(name, map_methods, 5)) {
+            error(gen, name.line, "%s has no '%s'", type_name(object), text(name, 0));
+            return TYPE_ERROR;
+        }
+        int takes_key = token_is(name, "has") || token_is(name, "remove");
+        if (expr->arg_count != (takes_key ? 1 : 0)) {
+            error(gen, name.line, "'%s' expects %s", text(name, 0), takes_key ? "a key" : "no values");
+            return TYPE_ERROR;
+        }
+        if (takes_key) {
+            expect_type(gen, name.line, key_of(object), check_expr(gen, expr->args[0]));
+            if (token_is(name, "remove")) check_changeable(gen, field->left, name.line);
+            return token_is(name, "has") ? TYPE_BOOL : TYPE_VOID;
+        }
+        if (token_is(name, "clear")) {
+            check_changeable(gen, field->left, name.line);
+            return TYPE_VOID;
+        }
+        return list_of(token_is(name, "keys") ? key_of(object) : value_of(object));
+    }
 
     if (is_list(object)) {
         Type elem = elem_of(object);
@@ -745,7 +872,7 @@ static Type check_expr(Gen *gen, const Expr *expr) {
                         error(gen, line, "cannot compare %s with %s", type_name(left), type_name(right));
                         return TYPE_ERROR;
                     }
-                    if (is_struct(left) || is_list(left) || left == TYPE_EMPTY_LIST) {
+                    if (is_struct(left) || is_list(left) || left == TYPE_EMPTY_LIST || is_map(left) || left == TYPE_EMPTY_MAP) {
                         error(gen, line, "cannot compare %s with == yet%s", type_name(left), "");
                         return TYPE_ERROR;
                     }
@@ -785,6 +912,37 @@ static Type check_expr(Gen *gen, const Expr *expr) {
         case EXPR_FIELD:
             return check_field(gen, expr);
 
+        case EXPR_MAP: {
+            if (expr->arg_count == 0) return TYPE_EMPTY_MAP;
+            Type key = check_expr(gen, expr->keys[0]);
+            Type value = check_expr(gen, expr->args[0]);
+            int ok = key != TYPE_ERROR && value != TYPE_ERROR;
+            if (ok && key != TYPE_INT && key != TYPE_STR) {
+                error(gen, line, "map keys must be int or str, not %s%s", type_name(key), "");
+                ok = 0;
+            }
+            if (ok && (value == TYPE_VOID || value == TYPE_EMPTY_LIST || value == TYPE_EMPTY_MAP)) {
+                error(gen, line, "cannot tell the type of this map from its first value%s%s", "", "");
+                ok = 0;
+            }
+            for (int i = 1; i < expr->arg_count; i++) {
+                Type k = check_expr(gen, expr->keys[i]);
+                Type v = check_expr(gen, expr->args[i]);
+                if (ok && !assignable(key, k)) {
+                    error(gen, line, "all keys of a map must have the same type, expected %s but got %s", type_name(key), type_name(k));
+                    ok = 0;
+                }
+                if (ok && !assignable(value, v)) {
+                    error(gen, line, "all values of a map must have the same type, expected %s but got %s", type_name(value), type_name(v));
+                    ok = 0;
+                }
+            }
+            if (!ok) return TYPE_ERROR;
+            Type map = map_of(key, value);
+            if (map == TYPE_ERROR) error(gen, line, "too many kinds of maps in one program%s%s", "", "");
+            return map;
+        }
+
         case EXPR_LIST: {
             if (expr->arg_count == 0) return TYPE_EMPTY_LIST;
             Type first = check_expr(gen, expr->args[0]);
@@ -812,8 +970,14 @@ static Type check_expr(Gen *gen, const Expr *expr) {
             Type list = check_expr(gen, expr->left);
             Type index = check_expr(gen, expr->right);
             if (list == TYPE_ERROR) return TYPE_ERROR;
+            if (is_map(list)) {
+                if (index != TYPE_ERROR && index != key_of(list)) {
+                    error(gen, line, "the keys of this map are %s, got %s", type_name(key_of(list)), type_name(index));
+                }
+                return value_of(list);
+            }
             if (!is_list(list)) {
-                error(gen, line, "only lists can be indexed with [], got %s%s", type_name(list), "");
+                error(gen, line, "only lists and maps can be indexed with [], got %s%s", type_name(list), "");
                 return TYPE_ERROR;
             }
             if (index != TYPE_ERROR && index != TYPE_INT) {
@@ -893,7 +1057,8 @@ static void emit_place(Gen *gen, const Expr *expr) {
         emit_place(gen, expr->left);
         fprintf(gen->out, ").m_%s", text(expr->token, 0));
     } else if (expr->kind == EXPR_INDEX) {
-        fprintf(gen->out, "(*%s(&", list_name(check_expr(gen, expr->left), "at_"));
+        Type owner = check_expr(gen, expr->left);
+        fprintf(gen->out, "(*%s(&", is_map(owner) ? map_name(owner, "at_") : list_name(owner, "at_"));
         emit_place(gen, expr->left);
         fprintf(gen->out, ", ");
         emit_expr(gen, expr->right);
@@ -906,7 +1071,7 @@ static void emit_place(Gen *gen, const Expr *expr) {
 static void emit_value(Gen *gen, const Expr *expr, Type wanted) {
     if (gen->had_error) return;
     Type type = check_expr(gen, expr);
-    if (type == TYPE_EMPTY_LIST) {
+    if (type == TYPE_EMPTY_LIST || type == TYPE_EMPTY_MAP) {
         fprintf(gen->out, "((%s){ 0 })", c_type(wanted));
     } else if (is_place(expr) && needs_copy(type)) {
         fprintf(gen->out, "%s(", copy_func(type));
@@ -923,10 +1088,13 @@ static void emit_to_text(Gen *gen, const Expr *expr, Type type) {
         fprintf(gen->out, "jabu_int_str(");
     } else if (type == TYPE_BOOL) {
         fprintf(gen->out, "jabu_bool_str(");
-    } else if (is_struct(type) || is_list(type)) {
+    } else if (is_struct(type) || is_list(type) || is_map(type)) {
         fprintf(gen->out, "%s(", text_func(type));
     } else if (type == TYPE_EMPTY_LIST) {
         fprintf(gen->out, "\"[]\"");
+        return;
+    } else if (type == TYPE_EMPTY_MAP) {
+        fprintf(gen->out, "\"{}\"");
         return;
     } else if (is_fn(type)) {
         fprintf(gen->out, "\"<%s>\"", type_name(type));
@@ -965,6 +1133,24 @@ static void emit_call(Gen *gen, const Expr *expr) {
         }
     } else if (expr->left->kind != EXPR_NAME || find_local(gen, name) != NULL) {
         emit_value_call(gen, expr, check_expr(gen, expr->left));
+        return;
+    }
+
+    if (expr->left->kind == EXPR_FIELD && is_map(check_expr(gen, expr->left->left))) {
+        const Expr *map = expr->left->left;
+        Type map_type = check_expr(gen, map);
+        if (token_is(name, "has") || token_is(name, "keys") || token_is(name, "values")) {
+            fprintf(gen->out, "%s(", map_name(map_type, token_is(name, "has") ? "has_" : token_is(name, "keys") ? "keys_" : "values_"));
+            emit_expr(gen, map);
+        } else {
+            fprintf(gen->out, "%s(&", map_name(map_type, token_is(name, "remove") ? "remove_" : "clear_"));
+            emit_place(gen, map);
+        }
+        if (expr->arg_count == 1) {
+            fprintf(gen->out, ", ");
+            emit_expr(gen, expr->args[0]);
+        }
+        fprintf(gen->out, ")");
         return;
     }
 
@@ -1110,7 +1296,7 @@ static void emit_expr(Gen *gen, const Expr *expr) {
                 fprintf(gen->out, "(");
                 emit_expr(gen, expr->left);
                 fprintf(gen->out, ").m_%s", text(expr->token, 0));
-            } else if (is_list(check_expr(gen, expr->left))) {
+            } else if (is_list(check_expr(gen, expr->left)) || is_map(check_expr(gen, expr->left))) {
                 fprintf(gen->out, "(");
                 emit_expr(gen, expr->left);
                 fprintf(gen->out, ").length");
@@ -1148,7 +1334,30 @@ static void emit_expr(Gen *gen, const Expr *expr) {
             }
             break;
         }
+        case EXPR_MAP: {
+            Type type = check_expr(gen, expr);
+            for (int i = 0; i < expr->arg_count; i++) {
+                fprintf(gen->out, "%s(", map_name(type, "with_"));
+            }
+            fprintf(gen->out, "((%s){ 0 })", c_type(type));
+            for (int i = 0; i < expr->arg_count; i++) {
+                fprintf(gen->out, ", ");
+                emit_expr(gen, expr->keys[i]);
+                fprintf(gen->out, ", ");
+                emit_value(gen, expr->args[i], value_of(type));
+                fprintf(gen->out, ")");
+            }
+            break;
+        }
         case EXPR_INDEX:
+            if (is_map(check_expr(gen, expr->left))) {
+                fprintf(gen->out, "%s(", map_name(check_expr(gen, expr->left), "get_"));
+                emit_expr(gen, expr->left);
+                fprintf(gen->out, ", ");
+                emit_expr(gen, expr->right);
+                fprintf(gen->out, ")");
+                break;
+            }
             fprintf(gen->out, "%s(", list_name(check_expr(gen, expr->left), "get_"));
             emit_expr(gen, expr->left);
             fprintf(gen->out, ", ");
@@ -1235,6 +1444,9 @@ static void emit_stmt(Gen *gen, const Stmt *stmt) {
             } else if (type == TYPE_EMPTY_LIST) {
                 error(gen, stmt->line, "an empty list needs a type, like 'var %s: [int] = []'", text(stmt->name, 0), "");
                 type = TYPE_ERROR;
+            } else if (type == TYPE_EMPTY_MAP) {
+                error(gen, stmt->line, "an empty map needs a type, like 'var %s: {str: int} = {}'", text(stmt->name, 0), "");
+                type = TYPE_ERROR;
             }
             indent(gen);
             fprintf(gen->out, "%s%s v_%s = ", c_type(type), stmt->is_var ? "" : " const", text(stmt->name, 1));
@@ -1256,6 +1468,17 @@ static void emit_stmt(Gen *gen, const Stmt *stmt) {
                     expect_type(gen, stmt->line, target_type, type);
                 }
                 indent(gen);
+                if (stmt->target->kind == EXPR_INDEX && is_map(owner)) {
+                    /* m[k] = v adds the key, or changes its value */
+                    fprintf(gen->out, "%s(&", map_name(owner, "set_"));
+                    emit_place(gen, stmt->target->left);
+                    fprintf(gen->out, ", ");
+                    emit_expr(gen, stmt->target->right);
+                    fprintf(gen->out, ", ");
+                    emit_value(gen, stmt->value, target_type);
+                    fprintf(gen->out, ");\n");
+                    break;
+                }
                 emit_place(gen, stmt->target);
                 fprintf(gen->out, " = ");
                 emit_value(gen, stmt->value, target_type);
@@ -1325,10 +1548,44 @@ static void emit_stmt(Gen *gen, const Stmt *stmt) {
         }
 
         case STMT_FOR: {
+            if (stmt->to == NULL && is_map(check_expr(gen, stmt->from))) {
+                /* for key in map, or for key, value in map */
+                Type map = check_expr(gen, stmt->from);
+                int id = gen->temp_count++;
+                indent(gen);
+                fprintf(gen->out, "{\n");
+                gen->depth++;
+                indent(gen);
+                fprintf(gen->out, "%s const items_%d = ", c_type(map), id);
+                emit_value(gen, stmt->from, map);
+                fprintf(gen->out, ";\n");
+                indent(gen);
+                fprintf(gen->out, "for (int64_t i_%d = 0; i_%d < items_%d.length; i_%d++) {\n", id, id, id, id);
+                gen->depth++;
+                indent(gen);
+                fprintf(gen->out, "%s const v_%s = items_%d.keys[i_%d];\n", c_type(key_of(map)), text(stmt->name, 1), id, id);
+                declare(gen, stmt->name, key_of(map), 0);
+                if (stmt->has_second) {
+                    indent(gen);
+                    fprintf(gen->out, "%s const v_%s = items_%d.values[i_%d];\n", c_type(value_of(map)), text(stmt->second, 1), id, id);
+                    declare(gen, stmt->second, value_of(map), 0);
+                }
+                gen->depth--;
+                gen->loop_depth++;
+                emit_block(gen, &stmt->body);
+                gen->loop_depth--;
+                drop_locals(gen, gen->depth + 1);
+                indent(gen);
+                fprintf(gen->out, "}\n");
+                gen->depth--;
+                indent(gen);
+                fprintf(gen->out, "}\n");
+                break;
+            }
             if (stmt->to == NULL) {
                 Type list = check_expr(gen, stmt->from);
                 if (list != TYPE_ERROR && !is_list(list)) {
-                    error(gen, stmt->line, "'for ... in' needs a list or a range like '1 to 10', got %s%s", type_name(list), "");
+                    error(gen, stmt->line, "'for ... in' needs a list, a map or a range like '1 to 10', got %s%s", type_name(list), "");
                     list = TYPE_ERROR;
                 }
                 Type elem = is_list(list) ? elem_of(list) : TYPE_ERROR;
@@ -1344,12 +1601,22 @@ static void emit_stmt(Gen *gen, const Stmt *stmt) {
                 fprintf(gen->out, "for (int64_t i_%d = 0; i_%d < items_%d.length; i_%d++) {\n", id, id, id, id);
                 gen->depth++;
                 indent(gen);
-                fprintf(gen->out, "%s const v_%s = items_%d.items[i_%d];\n", c_type(elem), text(stmt->name, 1), id, id);
-                declare(gen, stmt->name, elem, 0);
+                if (stmt->has_second) {
+                    /* for i, item in list */
+                    fprintf(gen->out, "int64_t const v_%s = i_%d;\n", text(stmt->name, 1), id);
+                    declare(gen, stmt->name, TYPE_INT, 0);
+                    indent(gen);
+                    fprintf(gen->out, "%s const v_%s = items_%d.items[i_%d];\n", c_type(elem), text(stmt->second, 1), id, id);
+                    declare(gen, stmt->second, elem, 0);
+                } else {
+                    fprintf(gen->out, "%s const v_%s = items_%d.items[i_%d];\n", c_type(elem), text(stmt->name, 1), id, id);
+                    declare(gen, stmt->name, elem, 0);
+                }
                 gen->depth--;
                 gen->loop_depth++;
                 emit_block(gen, &stmt->body);
                 gen->loop_depth--;
+                drop_locals(gen, gen->depth + 1);
                 indent(gen);
                 fprintf(gen->out, "}\n");
                 gen->depth--;
@@ -1358,6 +1625,9 @@ static void emit_stmt(Gen *gen, const Stmt *stmt) {
                 break;
             }
 
+            if (stmt->has_second) {
+                error(gen, stmt->line, "'for' with a range takes one name, like 'for i in 1 to 10'%s%s", "", "");
+            }
             Type from = check_expr(gen, stmt->from);
             Type to = check_expr(gen, stmt->to);
             if ((from != TYPE_ERROR && from != TYPE_INT) || (to != TYPE_ERROR && to != TYPE_INT)) {
@@ -1501,6 +1771,8 @@ static const char *runtime[] = {
     "    return result;\n",
     "}\n",
     "static inline const char *jabu_concat(const char *a, const char *b) { return jabu_concat_n(2, a, b); }\n",
+    "static inline uint64_t jabu_hash_str(const char *s) { uint64_t h = 1469598103934665603ULL; while (*s) { h ^= (unsigned char)*s++; h *= 1099511628211ULL; } return h; }\n",
+    "static inline uint64_t jabu_hash_int(int64_t v) { uint64_t x = (uint64_t)v; x ^= x >> 33; x *= 0xff51afd7ed558ccdULL; x ^= x >> 33; return x; }\n",
     "static inline const char *jabu_int_str(int64_t v) { char *s = jabu_alloc(24); snprintf(s, 24, \"%lld\", (long long)v); return s; }\n",
     "static inline const char *jabu_bool_str(bool v) { return v ? \"true\" : \"false\"; }\n",
     "static inline const char *jabu_input(const char *prompt) {\n",
@@ -1758,6 +2030,128 @@ static void emit_list_functions(Gen *gen, Type list) {
     }
 }
 
+static void emit_map_prototypes(Gen *gen, Type map) {
+    char m[64], k[160], v[160], kl[64], vl[64];
+    snprintf(m, sizeof(m), "%s", c_type(map));
+    snprintf(k, sizeof(k), "%s", c_type(key_of(map)));
+    snprintf(v, sizeof(v), "%s", c_type(value_of(map)));
+    snprintf(kl, sizeof(kl), "%s", c_type(list_of(key_of(map))));
+    snprintf(vl, sizeof(vl), "%s", c_type(list_of(value_of(map))));
+    FILE *out = gen->out;
+    fprintf(out, "static int64_t find_%s(%s map, %s key);\n", m, m, k);
+    fprintf(out, "static void set_%s(%s *map, %s key, %s value);\n", m, m, k, v);
+    fprintf(out, "static %s *at_%s(%s *map, %s key);\n", v, m, m, k);
+    fprintf(out, "static %s get_%s(%s map, %s key);\n", v, m, m, k);
+    fprintf(out, "static bool has_%s(%s map, %s key);\n", m, m, k);
+    fprintf(out, "static void remove_%s(%s *map, %s key);\n", m, m, k);
+    fprintf(out, "static void clear_%s(%s *map);\n", m, m);
+    fprintf(out, "static %s with_%s(%s map, %s key, %s value);\n", m, m, m, k, v);
+    fprintf(out, "static %s copy_%s(%s map);\n", m, m, m);
+    fprintf(out, "static const char *str_%s(%s map);\n", m, m);
+    fprintf(out, "static %s keys_%s(%s map);\n", kl, m, m);
+    fprintf(out, "static %s values_%s(%s map);\n", vl, m, m);
+}
+
+/* A map keeps its keys and values in the order they were added, and an index of
+   slots (open addressing) to find a key fast. A slot holds the position + 1, or 0 if empty. */
+static void emit_map_functions(Gen *gen, Type map) {
+    Type key = key_of(map);
+    Type value = value_of(map);
+    char m[64], k[160], v[160], kl[64], vl[64];
+    snprintf(m, sizeof(m), "%s", c_type(map));
+    snprintf(k, sizeof(k), "%s", c_type(key));
+    snprintf(v, sizeof(v), "%s", c_type(value));
+    snprintf(kl, sizeof(kl), "%s", c_type(list_of(key)));
+    snprintf(vl, sizeof(vl), "%s", c_type(list_of(value)));
+    const char *hash = key == TYPE_STR ? "jabu_hash_str" : "jabu_hash_int";
+    FILE *out = gen->out;
+
+    fprintf(out, "static int64_t find_%s(%s map, %s key) {\n", m, m, k);
+    fprintf(out, "    if (map.slot_count == 0) return -1;\n");
+    fprintf(out, "    uint64_t mask = (uint64_t)map.slot_count - 1;\n");
+    fprintf(out, "    for (uint64_t i = %s(key) & mask;; i = (i + 1) & mask) {\n", hash);
+    fprintf(out, "        int64_t slot = map.slots[i];\n        if (slot == 0) return -1;\n");
+    if (key == TYPE_STR) {
+        fprintf(out, "        if (strcmp(map.keys[slot - 1], key) == 0) return slot - 1;\n");
+    } else {
+        fprintf(out, "        if (map.keys[slot - 1] == key) return slot - 1;\n");
+    }
+    fprintf(out, "    }\n}\n\n");
+
+    fprintf(out, "static void index_%s(%s *map, int64_t position) {\n", m, m);
+    fprintf(out, "    uint64_t mask = (uint64_t)map->slot_count - 1;\n");
+    fprintf(out, "    uint64_t i = %s(map->keys[position]) & mask;\n", hash);
+    fprintf(out, "    while (map->slots[i] != 0) i = (i + 1) & mask;\n");
+    fprintf(out, "    map->slots[i] = position + 1;\n}\n\n");
+
+    fprintf(out, "static void reindex_%s(%s *map, int64_t slot_count) {\n", m, m);
+    fprintf(out, "    int64_t *slots = calloc((size_t)slot_count, sizeof(int64_t));\n");
+    fprintf(out, "    if (slots == NULL) jabu_panic(\"out of memory\");\n");
+    fprintf(out, "    map->slots = slots;\n    map->slot_count = slot_count;\n");
+    fprintf(out, "    for (int64_t p = 0; p < map->length; p++) index_%s(map, p);\n}\n\n", m);
+
+    fprintf(out, "static void set_%s(%s *map, %s key, %s value) {\n", m, m, k, v);
+    fprintf(out, "    int64_t found = find_%s(*map, key);\n", m);
+    fprintf(out, "    if (found >= 0) {\n        map->values[found] = value;\n        return;\n    }\n");
+    fprintf(out, "    if (map->length == map->capacity) {\n");
+    fprintf(out, "        int64_t capacity = map->capacity == 0 ? 4 : map->capacity * 2;\n");
+    fprintf(out, "        %s *keys = realloc(map->keys, (size_t)capacity * sizeof(%s));\n", k, k);
+    fprintf(out, "        if (keys == NULL) jabu_panic(\"out of memory\");\n        map->keys = keys;\n");
+    fprintf(out, "        %s *values = realloc(map->values, (size_t)capacity * sizeof(%s));\n", v, v);
+    fprintf(out, "        if (values == NULL) jabu_panic(\"out of memory\");\n        map->values = values;\n");
+    fprintf(out, "        map->capacity = capacity;\n    }\n");
+    fprintf(out, "    map->keys[map->length] = key;\n    map->values[map->length] = value;\n    map->length++;\n");
+    fprintf(out, "    if (map->length * 2 > map->slot_count) {\n");
+    fprintf(out, "        reindex_%s(map, map->slot_count == 0 ? 8 : map->slot_count * 2);\n", m);
+    fprintf(out, "    } else {\n        index_%s(map, map->length - 1);\n    }\n}\n\n", m);
+
+    /* The message for a missing key shows the key. */
+    const char *key_text = key == TYPE_STR ? "jabu_concat_n(3, \"\\\"\", key, \"\\\"\")" : "jabu_int_str(key)";
+    fprintf(out, "static %s *at_%s(%s *map, %s key) {\n", v, m, m, k);
+    fprintf(out, "    int64_t found = find_%s(*map, key);\n", m);
+    fprintf(out, "    if (found < 0) jabu_panic(jabu_concat_n(3, \"key \", %s, \" is not in the map\"));\n", key_text);
+    fprintf(out, "    return &map->values[found];\n}\n\n");
+
+    fprintf(out, "static %s get_%s(%s map, %s key) {\n    return *at_%s(&map, key);\n}\n\n", v, m, m, k, m);
+
+    fprintf(out, "static bool has_%s(%s map, %s key) {\n    return find_%s(map, key) >= 0;\n}\n\n", m, m, k, m);
+
+    fprintf(out, "static void remove_%s(%s *map, %s key) {\n", m, m, k);
+    fprintf(out, "    int64_t found = find_%s(*map, key);\n    if (found < 0) return;\n", m);
+    fprintf(out, "    memmove(&map->keys[found], &map->keys[found + 1], (size_t)(map->length - found - 1) * sizeof(%s));\n", k);
+    fprintf(out, "    memmove(&map->values[found], &map->values[found + 1], (size_t)(map->length - found - 1) * sizeof(%s));\n", v);
+    fprintf(out, "    map->length--;\n    reindex_%s(map, map->slot_count);\n}\n\n", m);
+
+    fprintf(out, "static void clear_%s(%s *map) {\n", m, m);
+    fprintf(out, "    map->length = 0;\n");
+    fprintf(out, "    if (map->slot_count > 0) memset(map->slots, 0, (size_t)map->slot_count * sizeof(int64_t));\n}\n\n");
+
+    fprintf(out, "static %s with_%s(%s map, %s key, %s value) {\n", m, m, m, k, v);
+    fprintf(out, "    set_%s(&map, key, value);\n    return map;\n}\n\n", m);
+
+    fprintf(out, "static %s copy_%s(%s map) {\n", m, m, m);
+    fprintf(out, "    %s result = { 0 };\n", m);
+    fprintf(out, "    for (int64_t i = 0; i < map.length; i++) set_%s(&result, map.keys[i], ", m);
+    write_copy_of(gen, value, "map.values[i]");
+    fprintf(out, ");\n    return result;\n}\n\n");
+
+    fprintf(out, "static const char *str_%s(%s map) {\n", m, m);
+    fprintf(out, "    const char *text = \"{\";\n");
+    fprintf(out, "    for (int64_t i = 0; i < map.length; i++) text = jabu_concat_n(5, text, i == 0 ? \"\" : \", \", ");
+    write_text_of(gen, key, "map.keys[i]");
+    fprintf(out, ", \": \", ");
+    write_text_of(gen, value, "map.values[i]");
+    fprintf(out, ");\n    return jabu_concat(text, \"}\");\n}\n\n");
+
+    fprintf(out, "static %s keys_%s(%s map) {\n    %s result = { 0 };\n", kl, m, m, kl);
+    fprintf(out, "    for (int64_t i = 0; i < map.length; i++) %s(&result, map.keys[i]);\n    return result;\n}\n\n",
+            list_name(list_of(key), "add_"));
+    fprintf(out, "static %s values_%s(%s map) {\n    %s result = { 0 };\n", vl, m, m, vl);
+    fprintf(out, "    for (int64_t i = 0; i < map.length; i++) %s(&result, ", list_name(list_of(value), "add_"));
+    write_copy_of(gen, value, "map.values[i]");
+    fprintf(out, ");\n    return result;\n}\n\n");
+}
+
 static void emit_functions(Gen *gen) {
     const Program *program = gen->program;
     FILE *out = gen->out;
@@ -1830,6 +2224,7 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
 
     list_type_count = 0;
     fn_type_count = 0;
+    map_type_count = 0;
     if (!check_structs(&gen)) return 0;
 
 #ifdef _WIN32
@@ -1860,6 +2255,10 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
         const char *name = c_type(TYPE_LIST + i);
         fprintf(out, "typedef struct %s %s;\n", name, name);
     }
+    for (int i = 0; i < map_type_count; i++) {
+        const char *name = c_type(TYPE_MAP + i);
+        fprintf(out, "typedef struct %s %s;\n", name, name);
+    }
     for (int i = 0; i < fn_type_count; i++) {
         const FnType *fn = &fn_types[i];
         fprintf(out, "typedef %s (*fn%d)(", c_type(fn->result), i);
@@ -1874,6 +2273,13 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
     for (int i = 0; i < list_type_count; i++) {
         Type list = TYPE_LIST + i;
         fprintf(out, "struct %s {\n    %s *items;\n    int64_t length;\n    int64_t capacity;\n};\n\n", c_type(list), c_type(elem_of(list)));
+    }
+    for (int i = 0; i < map_type_count; i++) {
+        Type map = TYPE_MAP + i;
+        char key[160];
+        snprintf(key, sizeof(key), "%s", c_type(key_of(map)));
+        fprintf(out, "struct %s {\n    %s *keys;\n    %s *values;\n    int64_t length;\n    int64_t capacity;\n"
+                     "    int64_t *slots;\n    int64_t slot_count;\n};\n\n", c_type(map), key, c_type(value_of(map)));
     }
 
     int *state = calloc((size_t)program->struct_count + 1, sizeof(int));
@@ -1896,10 +2302,16 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
     for (int i = 0; i < list_type_count; i++) {
         emit_list_prototypes(&gen, TYPE_LIST + i);
     }
+    for (int i = 0; i < map_type_count; i++) {
+        emit_map_prototypes(&gen, TYPE_MAP + i);
+    }
     fprintf(out, "\n");
 
     for (int i = 0; i < list_type_count; i++) {
         emit_list_functions(&gen, TYPE_LIST + i);
+    }
+    for (int i = 0; i < map_type_count; i++) {
+        emit_map_functions(&gen, TYPE_MAP + i);
     }
     for (int i = 0; i < program->struct_count; i++) {
         emit_struct_to_text(&gen, &program->structs[i]);

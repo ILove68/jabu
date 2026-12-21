@@ -1,0 +1,74 @@
+struct User {
+    name: str
+    tags: [str]
+}
+
+fn total(prices: {str: int}): int {
+    var sum = 0
+    for item, price in prices {
+        sum = sum + price
+    }
+    return sum
+}
+
+fn main() {
+    var ages = {"Ana": 20, "Bia": 25}
+    ages["Caio"] = 30
+    ages["Ana"] = 21
+    print(ages)
+    print(ages["Bia"])
+    print(ages.length)
+    print(ages.has("Caio"))
+    print(ages.has("Zé"))
+
+    for name, age in ages {
+        print("{name} tem {age} anos")
+    }
+    for name in ages {
+        print(name)
+    }
+
+    ages.remove("Bia")
+    print(ages)
+    print(ages.keys())
+    print(ages.values())
+
+    var empty: {int: str} = {}
+    empty[404] = "not found"
+    empty[200] = "ok"
+    print(empty)
+    print(empty[200])
+
+    let copy = ages
+    ages["Ana"] = 99
+    print(copy["Ana"])
+
+    var users: {str: User} = {}
+    users["vini"] = User { name: "Vini", tags: ["dev"] }
+    users["vini"].tags.add("admin")
+    print(users["vini"])
+
+    var big: {int: int} = {}
+    for i in 1 to 1000 {
+        big[i] = i * i
+    }
+    print(big[777])
+    print(big.length)
+    for i in 1 to 500 {
+        big.remove(i)
+    }
+    print(big.length)
+    print(big.has(500))
+    print(big[999])
+
+    print(total({"cafe": 5, "pao": 3}))
+
+    let list = ["a", "b", "c"]
+    for i, letter in list {
+        print("{i}: {letter}")
+    }
+
+    ages.clear()
+    print(ages)
+    print(ages["nope"])
+}

@@ -57,6 +57,16 @@ static void print_expr(const Expr *expr) {
             }
             printf("]");
             break;
+        case EXPR_MAP:
+            printf("{");
+            for (int i = 0; i < expr->arg_count; i++) {
+                if (i > 0) printf(", ");
+                print_expr(expr->keys[i]);
+                printf(": ");
+                print_expr(expr->args[i]);
+            }
+            printf("}");
+            break;
         case EXPR_INDEX:
             printf("(index ");
             print_expr(expr->left);
@@ -130,7 +140,9 @@ static void print_stmt(const Stmt *stmt, int depth) {
             }
             break;
         case STMT_FOR:
-            printf("for %.*s in ", stmt->name.length, stmt->name.start);
+            printf("for %.*s", stmt->name.length, stmt->name.start);
+            if (stmt->has_second) printf(", %.*s", stmt->second.length, stmt->second.start);
+            printf(" in ");
             print_expr(stmt->from);
             if (stmt->to != NULL) {
                 printf(" to ");

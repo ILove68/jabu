@@ -18,7 +18,8 @@ typedef enum {
     EXPR_INTERP,
     EXPR_STRUCT,
     EXPR_LIST,
-    EXPR_INDEX
+    EXPR_INDEX,
+    EXPR_MAP
 } ExprKind;
 
 struct Expr {
@@ -29,6 +30,7 @@ struct Expr {
     Expr **args;
     int arg_count;
     Token *names;
+    Expr **keys;   /* the keys of a map literal; the values are in args */
     int is_piece;
 };
 
@@ -53,6 +55,8 @@ struct Stmt {
     StmtKind kind;
     int line;
     Token name;
+    Token second;    /* for key, value in map / for i, item in list */
+    int has_second;
     Expr *target;
     Token type;
     int has_type;

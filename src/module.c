@@ -357,6 +357,7 @@ static void rename_expr(const Module *module, Expr *expr) {
     rename_expr(module, expr->left);
     rename_expr(module, expr->right);
     rename_exprs(module, expr->args, expr->arg_count);
+    if (expr->kind == EXPR_MAP) rename_exprs(module, expr->keys, expr->arg_count);
     if (expr->kind == EXPR_STRUCT) {
         expr->token = rename_type_name(module, expr->token);
     }
@@ -375,6 +376,7 @@ static void rename_block(const Module *module, Block *block) {
     for (int i = 0; i < block->count; i++) {
         Stmt *stmt = block->items[i];
         if (stmt->kind == STMT_LET || stmt->kind == STMT_FOR) check_not_module(module, stmt->name);
+        if (stmt->has_second) check_not_module(module, stmt->second);
         if (stmt->has_type) stmt->type = rename_type(module, stmt->type);
         rename_expr(module, stmt->target);
         rename_expr(module, stmt->value);
@@ -383,6 +385,7 @@ static void rename_block(const Module *module, Block *block) {
         if (stmt->kind == STMT_FOR) {
             int before = scope_count;
             declare(stmt->name);
+            if (stmt->has_second) declare(stmt->second);
             rename_block(module, &stmt->body);
             scope_count = before;
         } else {
