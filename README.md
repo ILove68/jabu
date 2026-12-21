@@ -56,6 +56,16 @@ irm https://jabu.vinipires.dev/install.ps1 | iex
 
 Não precisa instalar mais nada: a Jabu já traz um compilador C pequeno (TinyCC). Se você tiver o `gcc` instalado, ela usa ele, e os programas ficam mais rápidos.
 
+#### "Uma política de Controle de Aplicativo bloqueou este arquivo"
+
+Isso é o **Controle Inteligente de Aplicativos** (Smart App Control) do Windows 11. Ele bloqueia todo programa sem assinatura digital, e isso inclui a Jabu e os programas que ela compila no seu PC. O mesmo acontece com C, Rust e Go. Não dá para liberar só um programa, então é preciso desligar:
+
+1. Abra **Segurança do Windows**.
+2. Vá em **Controle de aplicativos e do navegador** → **Configurações do Controle Inteligente de Aplicativos**.
+3. Escolha **Desativado**.
+
+Depois é só rodar `jabu version` de novo.
+
 ### Linux
 
 No terminal:

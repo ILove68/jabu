@@ -56,6 +56,16 @@ irm https://jabu.vinipires.dev/install.ps1 | iex
 
 Nothing else to install: Jabu comes with a small C compiler (TinyCC). If you have `gcc` installed, Jabu uses it instead, and programs run faster.
 
+#### "An Application Control policy has blocked this file"
+
+This is Windows 11's **Smart App Control**. It blocks every program without a digital signature, which includes Jabu and the programs it builds on your PC. The same happens with C, Rust and Go. It can't be allowed for a single program, so it has to be turned off:
+
+1. Open **Windows Security**.
+2. Go to **App & browser control** → **Smart App Control settings**.
+3. Choose **Off**.
+
+Then run `jabu version` again.
+
 ### Linux
 
 In a terminal:
