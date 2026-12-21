@@ -102,6 +102,7 @@ jabu update             # update Jabu
 | Lists | `[1, 2, 3]`, `[int]`, `xs[0]`, `.add()`, `.remove()`, `.has()`, `for x in xs` |
 | Text | `"Hi, {name}!"`, `+`, `.length`, `.upper()`, `.lower()`, `.trim()`, `.has()` |
 | Input and output | `print(x)` and `input("question")` |
+| Modules | `import math` or `import "lib/math"`, then `math.double(2)` and `math.Point { x: 1 }` |
 
 See more in [examples](examples).
 

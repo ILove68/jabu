@@ -1,0 +1,1 @@
+tests/import_unknown.jabu:2: error: module 'shapes' is not imported (add 'import shapes')

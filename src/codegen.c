@@ -78,11 +78,37 @@ static const StructDecl *struct_of(Type type) {
     return &current_program->structs[type - TYPE_STRUCT];
 }
 
+/* Names from modules have a dot (math.Point). In C the dot becomes "__". */
+static void write_c_name(char *buffer, size_t size, const char *prefix, Token name) {
+    size_t length = (size_t)snprintf(buffer, size, "%s", prefix);
+    for (int i = 0; i < name.length && length + 3 < size; i++) {
+        if (name.start[i] == '.') {
+            buffer[length++] = '_';
+            buffer[length++] = '_';
+        } else {
+            buffer[length++] = name.start[i];
+        }
+    }
+    buffer[length] = '\0';
+}
+
+/* With an empty prefix this is the name shown to people, otherwise a C name. */
 static const char *struct_text(Type type, const char *prefix) {
     const StructDecl *decl = struct_of(type);
     char *buffer = next_type_buffer();
-    snprintf(buffer, sizeof(type_buffer[0]), "%s%.*s", prefix, decl->name.length, decl->name.start);
+    if (prefix[0] == '\0') {
+        snprintf(buffer, sizeof(type_buffer[0]), "%.*s", decl->name.length, decl->name.start);
+    } else {
+        write_c_name(buffer, sizeof(type_buffer[0]), prefix, decl->name);
+    }
     return buffer;
+}
+
+static char c_name_buffer[2][256];
+
+static const char *c_name(Token token, int slot) {
+    write_c_name(c_name_buffer[slot], sizeof(c_name_buffer[slot]), "", token);
+    return c_name_buffer[slot];
 }
 
 static const char *type_name(Type type) {
@@ -778,7 +804,7 @@ static void emit_call(Gen *gen, const Expr *expr) {
     }
 
     const FnDecl *fn = find_fn(gen, name);
-    fprintf(gen->out, "f_%s(", text(name, 0));
+    fprintf(gen->out, "f_%s(", c_name(name, 0));
     for (int i = 0; i < expr->arg_count; i++) {
         if (i > 0) fprintf(gen->out, ", ");
         Type wanted = fn != NULL && i < fn->param_count ? type_from_token(gen, fn->params[i].type) : TYPE_ERROR;
@@ -1117,7 +1143,7 @@ static void emit_block(Gen *gen, const Block *block) {
 
 static void emit_signature(Gen *gen, const FnDecl *fn) {
     Type ret = fn->has_return_type ? type_from_token(gen, fn->return_type) : TYPE_VOID;
-    fprintf(gen->out, "static %s f_%s(", c_type(ret), text(fn->name, 0));
+    fprintf(gen->out, "static %s f_%s(", c_type(ret), c_name(fn->name, 0));
     if (fn->param_count == 0) {
         fprintf(gen->out, "void");
     }
@@ -1251,8 +1277,11 @@ static int check_structs(Gen *gen) {
     for (int i = 0; i < program->struct_count; i++) {
         const StructDecl *decl = &program->structs[i];
         Token name = decl->name;
+        gen->path = decl->path;
 
-        if (name.start[0] < 'A' || name.start[0] > 'Z') {
+        const char *dot = memchr(name.start, '.', (size_t)name.length);
+        char first = dot != NULL ? dot[1] : name.start[0];
+        if (first < 'A' || first > 'Z') {
             error(gen, name.line, "struct names start with an uppercase letter: '%s'%s", text(name, 0), "");
             ok = 0;
         }
@@ -1278,6 +1307,7 @@ static int check_structs(Gen *gen) {
 static int emit_struct(Gen *gen, int index, int *state) {
     if (state[index] == 2) return 1;
     const StructDecl *decl = &gen->program->structs[index];
+    gen->path = decl->path;
     if (state[index] == 1) {
         error(gen, decl->name.line, "struct '%s' contains itself%s", text(decl->name, 0), "");
         return 0;
@@ -1289,7 +1319,7 @@ static int emit_struct(Gen *gen, int index, int *state) {
         if (is_struct(type) && !emit_struct(gen, type - TYPE_STRUCT, state)) return 0;
     }
 
-    fprintf(gen->out, "struct s_%s {\n", text(decl->name, 0));
+    fprintf(gen->out, "struct s_%s {\n", c_name(decl->name, 0));
     if (decl->field_count == 0) {
         fprintf(gen->out, "    char empty;\n");
     }
@@ -1325,7 +1355,8 @@ static void write_copy_of(Gen *gen, Type type, const char *value) {
 static void emit_struct_to_text(Gen *gen, const StructDecl *decl) {
     char name[128];
     snprintf(name, sizeof(name), "%.100s", text(decl->name, 0));
-    fprintf(gen->out, "static const char *str_%s(s_%s v) {\n", name, name);
+    const char *c = c_name(decl->name, 0);
+    fprintf(gen->out, "static const char *str_%s(s_%s v) {\n", c, c);
     if (decl->field_count == 0) {
         fprintf(gen->out, "    (void)v;\n    return \"%s {}\";\n}\n\n", name);
         return;
@@ -1457,6 +1488,7 @@ static void emit_functions(Gen *gen) {
 
     for (int i = 0; i < program->fn_count; i++) {
         const FnDecl *fn = &program->fns[i];
+        gen->path = fn->path;
         gen->local_count = 0;
         gen->depth = 0;
         gen->return_type = fn->has_return_type ? type_from_token(gen, fn->return_type) : TYPE_VOID;
@@ -1491,6 +1523,7 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
     const FnDecl *main_fn = NULL;
     for (int i = 0; i < program->fn_count; i++) {
         const FnDecl *fn = &program->fns[i];
+        gen.path = fn->path;
         for (int j = 0; j < i; j++) {
             if (same_name(program->fns[j].name, fn->name)) {
                 error(&gen, fn->name.line, "function '%s' is defined twice%s", text(fn->name, 0), "");
@@ -1502,10 +1535,12 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
         if (token_is(fn->name, "main")) main_fn = fn;
     }
 
+    gen.path = path;
     if (main_fn == NULL) {
         error(&gen, 1, "the program needs a 'fn main()'%s%s", "", "");
         return 0;
     }
+    gen.path = main_fn->path;
     if (main_fn->param_count > 0 || main_fn->has_return_type) {
         error(&gen, main_fn->name.line, "'main' takes no values and returns nothing%s%s", "", "");
     }
@@ -1533,7 +1568,7 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
     }
 
     for (int i = 0; i < program->struct_count; i++) {
-        const char *name = text(program->structs[i].name, 0);
+        const char *name = c_name(program->structs[i].name, 0);
         fprintf(out, "typedef struct s_%s s_%s;\n", name, name);
     }
     for (int i = 0; i < list_type_count; i++) {
@@ -1558,7 +1593,7 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
 
     for (int i = 0; i < program->struct_count; i++) {
         Type type = TYPE_STRUCT + i;
-        const char *name = text(program->structs[i].name, 0);
+        const char *name = c_name(program->structs[i].name, 0);
         fprintf(out, "static const char *str_%s(s_%s v);\n", name, name);
         if (needs_copy(type)) {
             fprintf(out, "static %s %s(%s v);\n", c_type(type), copy_func(type), c_type(type));

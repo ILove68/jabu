@@ -1,0 +1,7 @@
+fn wrap(text: str): str {
+    return "(" + text + ")"
+}
+
+fn shout(text: str): str {
+    return text.upper() + "!"
+}

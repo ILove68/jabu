@@ -1,0 +1,4 @@
+fn main() {
+    let side: shapes.Square = 1
+    print(side)
+}

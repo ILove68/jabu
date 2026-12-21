@@ -1,0 +1,16 @@
+struct Greeting {
+    name: str
+    excited: bool
+}
+
+fn hello(name: str): str {
+    return "Olá, {name}!"
+}
+
+fn make(greeting: Greeting): str {
+    let text = hello(greeting.name)
+    if greeting.excited {
+        return text.upper()
+    }
+    return text
+}

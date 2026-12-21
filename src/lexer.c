@@ -9,6 +9,7 @@ typedef struct {
 
 static const Keyword keywords[] = {
     { "fn", TOKEN_FN },
+    { "import", TOKEN_IMPORT },
     { "struct", TOKEN_STRUCT },
     { "let", TOKEN_LET },
     { "var", TOKEN_VAR },
@@ -27,6 +28,7 @@ static const Keyword keywords[] = {
 
 static const char *kind_names[] = {
     [TOKEN_FN] = "FN",
+    [TOKEN_IMPORT] = "IMPORT",
     [TOKEN_STRUCT] = "STRUCT",
     [TOKEN_LET] = "LET",
     [TOKEN_VAR] = "VAR",

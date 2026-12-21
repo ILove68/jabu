@@ -1,0 +1,386 @@
+#ifndef _WIN32
+#define _XOPEN_SOURCE 700
+#endif
+
+#include "module.h"
+#include "parser.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MAX_MODULES 256
+
+typedef struct {
+    char *path;     /* the path as it is shown in messages */
+    char *full;     /* the full path, to find a file imported twice */
+    char *source;
+    Program program;
+    char prefix[128]; /* "" for the main file, "math." for math.jabu */
+    int *imports;   /* the module each import of this file points to */
+} Module;
+
+static Module modules[MAX_MODULES];
+static int module_count = 0;
+static Arena *arena;
+static int had_error = 0;
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
+static void error(const Module *module, int line, const char *format, const char *a, const char *b) {
+    had_error = 1;
+    fprintf(stderr, "%s:%d: error: ", module->path, line);
+    fprintf(stderr, format, a, b);
+    fprintf(stderr, "\n");
+}
+#pragma GCC diagnostic pop
+
+static char *read_file(const char *path) {
+    FILE *file = fopen(path, "rb");
+    if (file == NULL) return NULL;
+
+    fseek(file, 0, SEEK_END);
+    long size = ftell(file);
+    rewind(file);
+
+    char *source = malloc((size_t)size + 1);
+    if (source != NULL) {
+        size_t read = fread(source, 1, (size_t)size, file);
+        source[read] = '\0';
+    }
+
+    fclose(file);
+    return source;
+}
+
+static char *copy_text(const char *start, size_t length) {
+    char *text = malloc(length + 1);
+    if (text == NULL) return NULL;
+    memcpy(text, start, length);
+    text[length] = '\0';
+    return text;
+}
+
+static char *full_path(const char *path) {
+#ifdef _WIN32
+    return _fullpath(NULL, path, 0);
+#else
+    return realpath(path, NULL);
+#endif
+}
+
+static int same_file(const char *a, const char *b) {
+#ifdef _WIN32
+    return _stricmp(a, b) == 0;
+#else
+    return strcmp(a, b) == 0;
+#endif
+}
+
+static int add_module(const char *path, char *full, const char *prefix) {
+    Module *module = &modules[module_count];
+    memset(module, 0, sizeof(*module));
+    module->path = copy_text(path, strlen(path));
+    module->full = full;
+    snprintf(module->prefix, sizeof(module->prefix), "%s", prefix);
+    return module_count++;
+}
+
+/* The path of an import, next to the file that imports it: "src/main.jabu" + "math" is "src/math.jabu". */
+static char *import_path(const Module *from, Token path) {
+    size_t folder = 0;
+    for (size_t i = 0; from->path[i] != '\0'; i++) {
+        if (from->path[i] == '/' || from->path[i] == '\\') folder = i + 1;
+    }
+    int has_extension = path.length > 5 && memcmp(path.start + path.length - 5, ".jabu", 5) == 0;
+    size_t length = folder + (size_t)path.length + (has_extension ? 0 : 5);
+
+    char *result = malloc(length + 1);
+    if (result == NULL) return NULL;
+    memcpy(result, from->path, folder);
+    memcpy(result + folder, path.start, (size_t)path.length);
+    if (!has_extension) memcpy(result + folder + path.length, ".jabu", 5);
+    result[length] = '\0';
+    return result;
+}
+
+static void load_imports(int index) {
+    Module *module = &modules[index];
+    Program *program = &module->program;
+    module->imports = arena_alloc(arena, sizeof(int) * (size_t)(program->import_count + 1));
+
+    for (int i = 0; i < program->import_count; i++) {
+        Import *import = &program->imports[i];
+        char name[100];
+        snprintf(name, sizeof(name), "%.*s", import->name.length, import->name.start);
+        module->imports[i] = -1;
+
+        for (int j = 0; j < i; j++) {
+            Token other = program->imports[j].name;
+            if (other.length == import->name.length && memcmp(other.start, import->name.start, (size_t)other.length) == 0) {
+                error(module, import->path.line, "module '%s' is imported twice%s", name, "");
+            }
+        }
+
+        char *path = import_path(module, import->path);
+        char *full = path != NULL ? full_path(path) : NULL;
+        if (full == NULL) {
+            error(module, import->path.line, "could not find module '%s' (looked for %s)", name, path != NULL ? path : "?");
+            free(path);
+            continue;
+        }
+
+        int found = -1;
+        for (int m = 0; m < module_count; m++) {
+            if (same_file(modules[m].full, full)) found = m;
+        }
+        if (found >= 0) {
+            free(full);
+        } else {
+            char prefix[128];
+            snprintf(prefix, sizeof(prefix), "%s.", name);
+            for (int m = 1; m < module_count; m++) {
+                if (strcmp(modules[m].prefix, prefix) == 0) {
+                    error(module, import->path.line, "two different files are called '%s': %s", name, modules[m].path);
+                }
+            }
+            if (module_count == MAX_MODULES) {
+                error(module, import->path.line, "too many modules in one program%s%s", "", "");
+                free(full);
+                free(path);
+                continue;
+            }
+            found = add_module(path, full, prefix);
+        }
+        module->imports[i] = found;
+        free(path);
+    }
+}
+
+/* Renaming */
+
+static int same(Token a, const char *start, int length) {
+    return a.length == length && memcmp(a.start, start, (size_t)length) == 0;
+}
+
+static int own_fn(const Module *module, Token name) {
+    for (int i = 0; i < module->program.fn_count; i++) {
+        if (same(module->program.fns[i].name, name.start, name.length)) return 1;
+    }
+    return 0;
+}
+
+static int own_struct(const Module *module, const char *start, int length) {
+    for (int i = 0; i < module->program.struct_count; i++) {
+        if (same(module->program.structs[i].name, start, length)) return 1;
+    }
+    return 0;
+}
+
+static int imported(const Module *module, const char *start, int length) {
+    for (int i = 0; i < module->program.import_count; i++) {
+        if (same(module->program.imports[i].name, start, length)) return module->imports[i];
+    }
+    return -1;
+}
+
+static Token make_token(const char *a, const char *b, int b_length, int line) {
+    size_t a_length = strlen(a);
+    char *text = arena_alloc(arena, a_length + (size_t)b_length + 1);
+    memcpy(text, a, a_length);
+    memcpy(text + a_length, b, (size_t)b_length);
+    text[a_length + (size_t)b_length] = '\0';
+    Token token = { TOKEN_IDENT, text, (int)(a_length + (size_t)b_length), line };
+    return token;
+}
+
+static int is_space(char c) {
+    return c == ' ' || c == '\t';
+}
+
+/* "q.Name" with q an imported module, or "Name" defined in this module. */
+static Token rename_type_name(const Module *module, Token name) {
+    const char *dot = memchr(name.start, '.', (size_t)name.length);
+    if (dot == NULL) {
+        if (module->prefix[0] != '\0' && own_struct(module, name.start, name.length)) {
+            return make_token(module->prefix, name.start, name.length, name.line);
+        }
+        return name;
+    }
+
+    const char *end = dot;
+    while (end > name.start && is_space(end[-1])) end--;
+    const char *after = dot + 1;
+    while (after < name.start + name.length && is_space(*after)) after++;
+
+    int target = imported(module, name.start, (int)(end - name.start));
+    if (target < 0) {
+        char text[100];
+        snprintf(text, sizeof(text), "%.*s", (int)(end - name.start), name.start);
+        error(module, name.line, "module '%s' is not imported (add 'import %s')", text, text);
+        return name;
+    }
+    return make_token(modules[target].prefix, after, (int)(name.start + name.length - after), name.line);
+}
+
+static Token rename_type(const Module *module, Token type) {
+    const char *start = type.start;
+    const char *end = type.start + type.length;
+    while (start < end && is_space(*start)) start++;
+    while (end > start && is_space(end[-1])) end--;
+
+    if (start < end && *start == '[') {
+        Token inner = { TOKEN_IDENT, start + 1, (int)(end - start - 2), type.line };
+        Token renamed = rename_type(module, inner);
+        if (renamed.start == inner.start && renamed.length == inner.length) return type;
+        char *text = arena_alloc(arena, (size_t)renamed.length + 3);
+        text[0] = '[';
+        memcpy(text + 1, renamed.start, (size_t)renamed.length);
+        text[renamed.length + 1] = ']';
+        text[renamed.length + 2] = '\0';
+        Token list = { TOKEN_IDENT, text, renamed.length + 2, type.line };
+        return list;
+    }
+    Token name = { TOKEN_IDENT, start, (int)(end - start), type.line };
+    return rename_type_name(module, name);
+}
+
+static void rename_expr(const Module *module, Expr *expr);
+
+static void rename_exprs(const Module *module, Expr **exprs, int count) {
+    for (int i = 0; i < count; i++) rename_expr(module, exprs[i]);
+}
+
+static void rename_expr(const Module *module, Expr *expr) {
+    if (expr == NULL) return;
+    rename_expr(module, expr->left);
+    rename_expr(module, expr->right);
+    rename_exprs(module, expr->args, expr->arg_count);
+
+    if (expr->kind == EXPR_STRUCT) {
+        expr->token = rename_type_name(module, expr->token);
+    } else if (expr->kind == EXPR_CALL && expr->left->kind == EXPR_NAME) {
+        Token name = expr->left->token;
+        if (module->prefix[0] != '\0' && own_fn(module, name)) {
+            expr->left->token = make_token(module->prefix, name.start, name.length, name.line);
+        }
+    } else if (expr->kind == EXPR_CALL && expr->left->kind == EXPR_FIELD && expr->left->left->kind == EXPR_NAME) {
+        /* math.dobro(2) calls dobro from the module math */
+        Token qualifier = expr->left->left->token;
+        int target = imported(module, qualifier.start, qualifier.length);
+        if (target >= 0) {
+            Token name = expr->left->token;
+            Expr *callee = arena_alloc(arena, sizeof(Expr));
+            callee->kind = EXPR_NAME;
+            callee->token = make_token(modules[target].prefix, name.start, name.length, name.line);
+            expr->left = callee;
+        }
+    }
+}
+
+static void rename_block(const Module *module, Block *block) {
+    for (int i = 0; i < block->count; i++) {
+        Stmt *stmt = block->items[i];
+        if (stmt->has_type) stmt->type = rename_type(module, stmt->type);
+        rename_expr(module, stmt->target);
+        rename_expr(module, stmt->value);
+        rename_expr(module, stmt->from);
+        rename_expr(module, stmt->to);
+        rename_block(module, &stmt->body);
+        rename_block(module, &stmt->else_body);
+    }
+}
+
+static void rename_module(Module *module) {
+    Program *program = &module->program;
+    for (int i = 0; i < program->fn_count; i++) {
+        FnDecl *fn = &program->fns[i];
+        for (int p = 0; p < fn->param_count; p++) fn->params[p].type = rename_type(module, fn->params[p].type);
+        if (fn->has_return_type) fn->return_type = rename_type(module, fn->return_type);
+        rename_block(module, &fn->body);
+    }
+    for (int i = 0; i < program->struct_count; i++) {
+        StructDecl *decl = &program->structs[i];
+        for (int f = 0; f < decl->field_count; f++) decl->fields[f].type = rename_type(module, decl->fields[f].type);
+    }
+}
+
+/* Done after every module is renamed, since renaming looks up the names a module defines. */
+static void rename_declarations(Module *module) {
+    if (module->prefix[0] == '\0') return;
+    Program *program = &module->program;
+    for (int i = 0; i < program->fn_count; i++) {
+        Token name = program->fns[i].name;
+        program->fns[i].name = make_token(module->prefix, name.start, name.length, name.line);
+    }
+    for (int i = 0; i < program->struct_count; i++) {
+        Token name = program->structs[i].name;
+        program->structs[i].name = make_token(module->prefix, name.start, name.length, name.line);
+    }
+}
+
+int load_program(const char *path, Arena *program_arena, Program *program) {
+    arena = program_arena;
+    had_error = 0;
+    module_count = 0;
+
+    char *full = full_path(path);
+    if (full == NULL) {
+        fprintf(stderr, "error: could not read %s\n", path);
+        return 0;
+    }
+    add_module(path, full, "");
+
+    /* Each module can add more modules to the list while it is loaded. */
+    for (int i = 0; i < module_count; i++) {
+        Module *module = &modules[i];
+        module->source = read_file(module->path);
+        if (module->source == NULL) {
+            fprintf(stderr, "error: could not read %s\n", module->path);
+            had_error = 1;
+            continue;
+        }
+        if (!parse_program(module->source, module->path, arena, &module->program)) {
+            had_error = 1;
+            continue;
+        }
+        load_imports(i);
+    }
+    if (had_error) return 0;
+
+    for (int i = 0; i < module_count; i++) rename_module(&modules[i]);
+    if (had_error) return 0;
+    for (int i = 0; i < module_count; i++) rename_declarations(&modules[i]);
+
+    int fn_count = 0;
+    int struct_count = 0;
+    for (int i = 0; i < module_count; i++) {
+        fn_count += modules[i].program.fn_count;
+        struct_count += modules[i].program.struct_count;
+    }
+
+    memset(program, 0, sizeof(*program));
+    program->fns = arena_alloc(arena, sizeof(FnDecl) * (size_t)(fn_count + 1));
+    program->structs = arena_alloc(arena, sizeof(StructDecl) * (size_t)(struct_count + 1));
+    for (int i = 0; i < module_count; i++) {
+        const Program *part = &modules[i].program;
+        if (part->fn_count > 0) {
+            memcpy(program->fns + program->fn_count, part->fns, sizeof(FnDecl) * (size_t)part->fn_count);
+            program->fn_count += part->fn_count;
+        }
+        if (part->struct_count > 0) {
+            memcpy(program->structs + program->struct_count, part->structs, sizeof(StructDecl) * (size_t)part->struct_count);
+            program->struct_count += part->struct_count;
+        }
+    }
+    return 1;
+}
+
+void free_modules(void) {
+    for (int i = 0; i < module_count; i++) {
+        free(modules[i].path);
+        free(modules[i].full);
+        free(modules[i].source);
+    }
+    module_count = 0;
+}

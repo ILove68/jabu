@@ -1,0 +1,22 @@
+import text_utils
+
+struct Point {
+    x: int
+    y: int
+}
+
+fn origin(): Point {
+    return Point { x: 0, y: 0 }
+}
+
+fn move(p: Point, dx: int): Point {
+    return Point { x: p.x + dx, y: p.y }
+}
+
+fn describe(p: Point): str {
+    return text_utils.wrap("{p.x}, {p.y}")
+}
+
+fn main() {
+    print("this main is not the program's main")
+}

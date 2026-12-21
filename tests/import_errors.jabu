@@ -1,0 +1,7 @@
+import "modules/geometry"
+
+fn main() {
+    let p: geometry.Point = geometry.origin()
+    print(geometry.nothing(1))
+    print(geometry.move(p, "3"))
+}

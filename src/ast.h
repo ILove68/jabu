@@ -77,19 +77,29 @@ typedef struct {
     Token return_type;
     int has_return_type;
     Block body;
+    const char *path;
 } FnDecl;
 
 typedef struct {
     Token name;
     Param *fields;
     int field_count;
+    const char *path;
 } StructDecl;
+
+/* import math, or import "libs/math": the module is called by the last part of the path. */
+typedef struct {
+    Token path;
+    Token name;
+} Import;
 
 typedef struct {
     FnDecl *fns;
     int fn_count;
     StructDecl *structs;
     int struct_count;
+    Import *imports;
+    int import_count;
 } Program;
 
 void ast_print(const Program *program);

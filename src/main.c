@@ -27,6 +27,7 @@
 #include "arena.h"
 #include "codegen.h"
 #include "lexer.h"
+#include "module.h"
 #include "parser.h"
 
 #ifndef JABU_VERSION
@@ -347,13 +348,12 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    char *source = read_file(path);
-    if (source == NULL) {
-        fprintf(stderr, "error: could not read %s\n", path);
-        return 1;
-    }
-
     if (strcmp(command, "tokens") == 0) {
+        char *source = read_file(path);
+        if (source == NULL) {
+            fprintf(stderr, "error: could not read %s\n", path);
+            return 1;
+        }
         print_tokens(source);
         free(source);
         return 0;
@@ -364,7 +364,7 @@ int main(int argc, char **argv) {
     Program program;
     int status = 1;
 
-    if (parse_program(source, path, &arena, &program)) {
+    if (load_program(path, &arena, &program)) {
         if (strcmp(command, "ast") == 0) {
             ast_print(&program);
             status = 0;
@@ -376,7 +376,7 @@ int main(int argc, char **argv) {
                 status = 0;
                 if (strcmp(command, "run") == 0) {
                     arena_free(&arena);
-                    free(source);
+                    free_modules();
                     char *const args[] = { binary, NULL };
                     int code = run_process(args);
                     return code < 0 ? 1 : code;
@@ -386,6 +386,6 @@ int main(int argc, char **argv) {
     }
 
     arena_free(&arena);
-    free(source);
+    free_modules();
     return status;
 }

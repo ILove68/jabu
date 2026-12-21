@@ -1,0 +1,1 @@
+tests/modules/broken.jabu:2: error: math needs numbers, got int and str

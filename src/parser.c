@@ -1,4 +1,5 @@
 #include "parser.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -229,6 +230,14 @@ static Expr *parse_call(Parser *parser) {
     for (;;) {
         if (match(parser, TOKEN_DOT)) {
             expect(parser, TOKEN_IDENT, "expected a name after '.'");
+            if (expr->kind == EXPR_NAME && starts_struct_literal(parser)) {
+                Token module = expr->token;
+                expr = parse_struct_literal(parser);
+                Token name = expr->token;
+                expr->token.start = module.start;
+                expr->token.length = (int)(name.start + name.length - module.start);
+                continue;
+            }
             Expr *field = new_expr(parser, EXPR_FIELD, parser->previous);
             field->left = expr;
             expr = field;
@@ -324,7 +333,12 @@ static Token parse_type(Parser *parser) {
         return type;
     }
     expect(parser, TOKEN_IDENT, "expected a type");
-    return parser->previous;
+    Token type = parser->previous;
+    if (match(parser, TOKEN_DOT)) {
+        expect(parser, TOKEN_IDENT, "expected a type name after '.'");
+        type.length = (int)(parser->previous.start + parser->previous.length - type.start);
+    }
+    return type;
 }
 
 static Block parse_block(Parser *parser) {
@@ -439,6 +453,7 @@ static Stmt *parse_stmt(Parser *parser) {
 static void parse_struct(Parser *parser, StructDecl *decl) {
     expect(parser, TOKEN_IDENT, "expected a struct name after 'struct'");
     decl->name = parser->previous;
+    decl->path = parser->path;
     expect(parser, TOKEN_LBRACE, "expected '{' after the struct name");
 
     int capacity = 0;
@@ -455,9 +470,42 @@ static void parse_struct(Parser *parser, StructDecl *decl) {
     expect(parser, TOKEN_RBRACE, "expected '}' after the fields");
 }
 
+static void parse_import(Parser *parser, Import *import) {
+    if (match(parser, TOKEN_STRING)) {
+        import->path = parser->previous;
+        import->path.start++;
+        import->path.length -= 2;
+    } else {
+        expect(parser, TOKEN_IDENT, "expected a module name or a path in quotes after 'import'");
+        import->path = parser->previous;
+    }
+
+    /* The module name is the last part of the path, without '.jabu'. */
+    Token name = import->path;
+    for (int i = 0; i < import->path.length; i++) {
+        char c = import->path.start[i];
+        if (c == '/' || c == '\\') {
+            name.start = import->path.start + i + 1;
+            name.length = import->path.length - i - 1;
+        }
+    }
+    if (name.length > 5 && memcmp(name.start + name.length - 5, ".jabu", 5) == 0) name.length -= 5;
+    import->name = name;
+
+    int valid = name.length > 0 && (isalpha((unsigned char)name.start[0]) || name.start[0] == '_');
+    for (int i = 0; i < name.length && valid; i++) {
+        valid = isalnum((unsigned char)name.start[i]) || name.start[i] == '_';
+    }
+    if (!valid) {
+        Token at = parser->previous;
+        error_at(parser, at, "a module file name can only have letters, numbers and '_'");
+    }
+}
+
 static void parse_fn(Parser *parser, FnDecl *fn) {
     expect(parser, TOKEN_IDENT, "expected a function name after 'fn'");
     fn->name = parser->previous;
+    fn->path = parser->path;
 
     expect(parser, TOKEN_LPAREN, "expected '(' after the function name");
     int capacity = 0;
@@ -493,19 +541,26 @@ int parse_program(const char *source, const char *path, Arena *arena, Program *p
     program->fn_count = 0;
     program->structs = NULL;
     program->struct_count = 0;
+    program->imports = NULL;
+    program->import_count = 0;
     int capacity = 0;
     int struct_capacity = 0;
+    int import_capacity = 0;
 
     while (!check(&parser, TOKEN_EOF)) {
         if (match(&parser, TOKEN_FN)) {
             program->fns = grow(&parser, program->fns, program->fn_count, &capacity, sizeof(FnDecl));
             parse_fn(&parser, &program->fns[program->fn_count++]);
+        } else if (match(&parser, TOKEN_IMPORT)) {
+            program->imports = grow(&parser, program->imports, program->import_count, &import_capacity, sizeof(Import));
+            parse_import(&parser, &program->imports[program->import_count++]);
         } else if (match(&parser, TOKEN_STRUCT)) {
             program->structs = grow(&parser, program->structs, program->struct_count, &struct_capacity, sizeof(StructDecl));
             parse_struct(&parser, &program->structs[program->struct_count++]);
         } else {
-            error_at(&parser, parser.current, "expected 'fn' or 'struct'");
-            while (!check(&parser, TOKEN_FN) && !check(&parser, TOKEN_STRUCT) && !check(&parser, TOKEN_EOF)) {
+            error_at(&parser, parser.current, "expected 'fn', 'struct' or 'import'");
+            while (!check(&parser, TOKEN_FN) && !check(&parser, TOKEN_STRUCT) && !check(&parser, TOKEN_IMPORT) &&
+                   !check(&parser, TOKEN_EOF)) {
                 advance(&parser);
             }
         }

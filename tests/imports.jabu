@@ -1,0 +1,26 @@
+import "modules/geometry"
+import "modules/text_utils"
+
+// Same name as a function in text_utils: each module has its own names.
+fn shout(text: str): str {
+    return "main: " + text
+}
+
+fn main() {
+    let start = geometry.origin()
+    let moved = geometry.move(start, 3)
+    print(geometry.describe(moved))
+
+    let point: geometry.Point = geometry.Point { x: 1, y: 2 }
+    print(point)
+
+    let points: [geometry.Point] = [start, moved, point]
+    for p in points {
+        print(geometry.describe(p))
+    }
+
+    let word = text_utils.shout("oi")
+    let mine = shout("oi")
+    print("{word} {mine}")
+    print("{text_utils.wrap(word)}")
+}

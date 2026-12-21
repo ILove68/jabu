@@ -3,6 +3,17 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org). Before 1.0, any version may change the language.
 
+## [0.5.0] - 2026-12-21
+
+### Added
+
+- Modules. Every `.jabu` file is a module, and `import` brings in another one:
+  `import math` reads `math.jabu` next to the file, and `import "lib/math"` reads `lib/math.jabu`.
+  Functions and structs of a module are used with its name in front: `math.double(2)`, `math.Point { x: 1 }`,
+  and `math.Point` as a type.
+- Modules can import each other, and each module has its own names, so two modules can both have a `hello`.
+- Errors inside a module show the module's file.
+
 ## [0.4.3] - 2026-12-21
 
 ### Added
@@ -61,6 +72,7 @@ First public version.
 
 - Texts created while the program runs are only freed when it ends.
 
+[0.5.0]: https://github.com/jabulang/jabu/releases/tag/v0.5.0
 [0.4.3]: https://github.com/jabulang/jabu/releases/tag/v0.4.3
 [0.4.2]: https://github.com/jabulang/jabu/releases/tag/v0.4.2
 [0.4.1]: https://github.com/jabulang/jabu/releases/tag/v0.4.1
