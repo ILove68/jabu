@@ -13,6 +13,7 @@ Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add th
 ### Added
 
 - `jabu run`, `jabu build` and `jabu check` without a file (or with `.` or a folder) use the `"main"` of the folder's `jabu.json`, or its `main.jabu`. Arguments still work: `jabu run . a b`.
+- `jabu/term`: keys one at a time (arrows, Enter, Ctrl+letter, accents, emoji), with or without a timeout, colors (by name or `#rrggbb`), bold, the cursor and the terminal size. The terminal always goes back to normal when the program ends, even with Ctrl+C. Works on Linux, macOS and Windows.
 - Where a struct is expected (a parameter, `let x: Opcoes = ...`, `return`, a struct field), `{ token: "abc" }` is that struct: `novo_cliente({ token: token })`.
 - The return type can be left out: `fn dobro(x: int) { return x * 2 }` returns `int`. The first `return` decides it. It still has to be written for `none`, `[]`, `{}` and for a function that only calls itself.
 - A function whose first parameter is a struct can be called on it: `app.start()` is the same as `start(app)`, and `bot.run("!", comandos)` finds `jabcord.run`. Calls can be chained: `app.com_porta(8080).start()`.

@@ -25,10 +25,11 @@ Já vem com a Jabu. É só dar `import`:
 
 - [jabu/fs](std/fs.md): ler e escrever arquivos
 - [jabu/time](std/time.md): hora atual e esperar
-- [jabu/env](std/env.md): variáveis de ambiente e argumentos
+- [jabu/env](std/env.md): variáveis de ambiente, `.env` e argumentos
 - [jabu/json](std/json.md): ler e montar JSON
 - [jabu/http](std/http.md): criar uma API e chamar outras
 - [jabu/ws](std/ws.md): WebSocket, pra bots e tempo real
+- [jabu/term](std/term.md): teclas uma a uma, cores e cursor, pra menus e jogos no terminal
 
 ## Guias
 

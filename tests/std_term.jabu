@@ -1,0 +1,17 @@
+import jabu/term
+
+fn mostrar(texto: str) {
+    print(texto.replace("\e", "ESC"))
+}
+
+fn main() {
+    mostrar(term.color("verde", "green"))
+    mostrar(term.color("cinza", "gray"))
+    mostrar(term.color("laranja", "#FF8A3D"))
+    mostrar(term.color("igual", "cor-que-nao-existe"))
+    mostrar(term.color("igual", "#zzzzzz"))
+    mostrar(term.background("fundo", "blue"))
+    mostrar(term.background("fundo", "#120a1c"))
+    mostrar(term.bold("forte") + term.dim("fraco") + term.underline("linha"))
+    print(term.width() > 0 and term.height() > 0)
+}

@@ -1,0 +1,169 @@
+// jabu/term: the terminal key by key, colors and the cursor.
+//
+//   import jabu/term
+//
+//   term.start()                        // keys one at a time, no echo, cursor hidden
+//   let tecla = term.key(100) ?? ""     // waits up to 100 ms
+//   term.clear()
+//   print(term.color("ok", "green"))
+//   term.stop()                         // or just let the program end
+
+extern fn start_raw()
+extern fn stop_raw()
+extern fn capture_raw()
+extern fn key_raw(milliseconds: int): str
+extern fn width_raw(): int
+extern fn height_raw(): int
+extern fn write_raw(text: str)
+extern fn is_terminal_raw(): bool
+
+// Keys arrive one at a time and aren't shown, and the cursor hides.
+// The terminal goes back to normal by itself when the program ends.
+pub fn start() {
+    start_raw()
+}
+
+// Back to the normal terminal.
+pub fn stop() {
+    stop_raw()
+}
+
+// The next key, waiting up to the milliseconds given, or none when no key came.
+// "up", "down", "left", "right", "enter", "space", "tab", "shift+tab", "backspace", "delete",
+// "escape", "home", "end", "page_up", "page_down", "ctrl+a"... or the character typed: "a", "ç", "😀".
+// When the input is a file or a pipe and it ends, the key is "eof".
+pub fn key(milliseconds: int): str? {
+    let name = key_raw(milliseconds)
+    if name == "" {
+        return none
+    }
+    return name
+}
+
+// The next key, waiting as long as it takes.
+pub fn wait_key(): str {
+    var name = key_raw(-1)
+    while name == "" {
+        name = key_raw(-1)
+    }
+    return name
+}
+
+// Ctrl+C ends the program by default. After this, it comes from key() as "ctrl+c".
+pub fn capture_ctrl_c() {
+    capture_raw()
+}
+
+// Columns and lines of the terminal.
+pub fn width(): int {
+    return width_raw()
+}
+
+pub fn height(): int {
+    return height_raw()
+}
+
+// True when the program runs in a terminal, not with a file or a pipe as its input.
+pub fn is_terminal(): bool {
+    return is_terminal_raw()
+}
+
+// Writes without a line break, and shows it right away.
+pub fn write(text: str) {
+    write_raw(text)
+}
+
+pub fn clear() {
+    write_raw("\e[2J\e[H")
+}
+
+// Clears from the cursor to the end of the line.
+pub fn clear_line() {
+    write_raw("\e[2K\r")
+}
+
+// Moves the cursor to a column and a line, counting from 0.
+pub fn move(column: int, line: int) {
+    write_raw("\e[{line + 1};{column + 1}H")
+}
+
+pub fn cursor(visible: bool) {
+    if visible {
+        write_raw("\e[?25h")
+    } else {
+        write_raw("\e[?25l")
+    }
+}
+
+fn color_code(name: str, background: bool): str {
+    var base = 30
+    if background {
+        base = 40
+    }
+    let names = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"]
+    for i, known in names {
+        if name == known {
+            return "{base + i}"
+        }
+    }
+    if name == "gray" or name == "grey" {
+        if background {
+            return "100"
+        }
+        return "90"
+    }
+    // "#ff8a3d": any color, on terminals that show 16 million colors (almost all of them today)
+    if name.starts_with("#") and name.length == 7 {
+        let r = hex(name.slice(1, 3))
+        let g = hex(name.slice(3, 5))
+        let b = hex(name.slice(5, 7))
+        if r >= 0 and g >= 0 and b >= 0 {
+            var kind = "38"
+            if background {
+                kind = "48"
+            }
+            return "{kind};2;{r};{g};{b}"
+        }
+    }
+    return ""
+}
+
+fn hex(text: str): int {
+    var value = 0
+    for c in text.lower().chars() {
+        let digit = "0123456789abcdef".index_of(c) ?? -1
+        if digit < 0 {
+            return -1
+        }
+        value = value * 16 + digit
+    }
+    return value
+}
+
+fn paint(text: str, code: str): str {
+    if code == "" {
+        return text
+    }
+    return "\e[{code}m{text}\e[0m"
+}
+
+// The text in a color: "red", "green", "yellow", "blue", "magenta", "cyan", "white", "gray", "black", or "#ff8a3d".
+pub fn color(text: str, name: str): str {
+    return paint(text, color_code(name, false))
+}
+
+pub fn background(text: str, name: str): str {
+    return paint(text, color_code(name, true))
+}
+
+pub fn bold(text: str): str {
+    return paint(text, "1")
+}
+
+pub fn dim(text: str): str {
+    return paint(text, "2")
+}
+
+pub fn underline(text: str): str {
+    return paint(text, "4")
+}
