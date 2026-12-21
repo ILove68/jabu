@@ -1,122 +1,119 @@
 # Opcionais e erros
 
-A Jabu não tem `null` solto nem exceções escondidas. Quando um valor pode faltar ou uma operação pode
-falhar, isso aparece no **tipo**, e o compilador obriga você a tratar.
+Tem duas coisas que acontecem o tempo todo num programa: um valor que pode não existir, e uma operação que pode dar errado. Na Jabu as duas aparecem no tipo, e o compilador não deixa você esquecer de tratar.
 
-## Opcionais: `T?`
+## Valor que pode não existir: `T?`
 
-`int?` é "um `int` ou `none`".
+`int?` quer dizer "um número, ou nada". O "nada" se escreve `none`.
 
 ```jabu
-struct Usuario {
-    nome: str
-    email: str?
-}
-
 fn main() {
-    let ana = Usuario { nome: "Ana", email: "ana@x.com" }
-    let bia = Usuario { nome: "Bia", email: none }
+    let idades = {"Ana": 20}
 
-    // ?? dá um valor padrão quando é none
-    print(ana.email ?? "sem email")
-    print(bia.email ?? "sem email")
+    // ?? usa um valor padrão quando não tem nada
+    print(idades.get("Ana") ?? 0)   // 20
+    print(idades.get("Zé") ?? 0)    // 0
 
-    // if let abre o opcional só quando tem valor
-    if let email = ana.email {
-        print("mandando para {email}")
+    // if let só entra quando tem valor
+    if let idade = idades.get("Ana") {
+        print("a Ana tem {idade}")
     } else {
-        print("não tem email")
+        print("não achei a Ana")
     }
-
-    // comparar com none
-    print(bia.email == none)
-
-    var contador: int? = none
-    contador = 3
-    print(contador ?? 0)
 }
 ```
 
-Usar um `int?` como se fosse `int` é erro de compilação: abra com `??` ou `if let`.
+Você não consegue usar um `int?` como se fosse `int` direto. Tem que abrir ele antes, com `??` ou `if let`. É isso que evita aquele erro clássico de valor vazio no meio do programa.
 
-## Erros: `T ! E`
+Pra criar seus próprios opcionais:
 
-`int ! str` é "um `int`, ou um erro do tipo `str`". Uma função que pode falhar mostra isso no tipo:
+```jabu
+fn procurar(nomes: [str], alvo: str): int? {
+    for i, nome in nomes {
+        if nome == alvo {
+            return i
+        }
+    }
+    return none
+}
+
+fn main() {
+    let nomes = ["Ana", "Bia"]
+    print(procurar(nomes, "Bia") ?? -1)   // 1
+    print(procurar(nomes, "Zé") == none)  // true
+}
+```
+
+## Operação que pode dar errado: `T ! E`
+
+`int ! str` quer dizer "um número, ou um erro com uma mensagem". A função mostra no tipo que pode falhar, e usa `return error(...)` quando falha:
 
 ```jabu
 fn dividir(a: int, b: int): int ! str {
     if b == 0 {
-        return error("divisão por zero")
+        return error("não dá pra dividir por zero")
     }
     return a / b
 }
 
-// ! str sozinho: não devolve nada, mas pode falhar
+fn main() {
+    print(dividir(10, 2) catch 0)   // 5
+    print(dividir(10, 0) catch 0)   // 0
+}
+```
+
+Se a função não devolve nada mas pode falhar, o tipo é só `! str`:
+
+```jabu
 fn salvar(nome: str): ! str {
     if nome == "" {
-        return error("nome vazio")
+        return error("o nome está vazio")
     }
     print("salvei {nome}")
 }
 
 fn main() {
-    print(dividir(10, 2) catch 0)
-    print(dividir(10, 0) catch -1)
     salvar("Ana") catch e {
-        print("falhou: {e}")
+        print("deu erro: {e}")
+    }
+    salvar("") catch e {
+        print("deu erro: {e}")
     }
 }
 ```
 
-## O try/catch da Jabu
+## O `catch`: o try/catch da Jabu
 
-Em outras linguagens:
+O `catch` vai colado na chamada que pode falhar. Tem duas formas.
 
-```
-try {
-    let x = dividir(10, 0)
-    print(x)
-} catch (e) {
-    print("deu ruim: " + e)
-}
-```
-
-Na Jabu, o `catch` vai **colado na chamada que pode falhar**, então dá para ver exatamente qual linha trata qual erro:
+**Com um valor padrão**, quando você só quer seguir em frente:
 
 ```jabu
-fn dividir(a: int, b: int): int ! str {
-    if b == 0 {
-        return error("divisão por zero")
-    }
-    return a / b
-}
-
 fn main() {
-    // 1. valor padrão: se falhar, usa 0
-    let a = dividir(10, 0) catch 0
-    print(a)
+    let numero = "abc".to_int() catch 0
+    print(numero)
+}
+```
 
-    // 2. bloco: recebe o erro em e. O bloco precisa sair (return, break ou continue),
-    //    porque x não teria valor
-    let x = dividir(10, 0) catch e {
-        print("deu ruim: {e}")
+**Com um bloco**, quando você quer fazer alguma coisa com o erro. O erro chega na variável que você escolher (aqui, `e`):
+
+```jabu
+fn main() {
+    let numero = "abc".to_int() catch e {
+        print("não consegui: {e}")
         return
     }
-    print(x)
+    print(numero)
 }
 ```
 
-Num laço, o bloco pode usar `continue` para pular só aquele item:
+Repara no `return` dentro do bloco. Se deu erro, `numero` não tem valor, então o bloco precisa sair dali. Pode ser `return`, ou `break` e `continue` dentro de um laço:
 
 ```jabu
-fn idade(texto: str): int ! str {
-    return texto.to_int()?
-}
-
 fn main() {
     for texto in ["20", "vinte", "35"] {
-        let n = idade(texto) catch e {
-            print("ignorando: {e}")
+        let n = texto.to_int() catch e {
+            print("pulei: {e}")
             continue
         }
         print(n + 1)
@@ -124,70 +121,41 @@ fn main() {
 }
 ```
 
-## Passando o erro para cima: `?`
+## Passando o erro pra frente: `?`
 
-Dentro de uma função que também pode falhar, `?` diz "se deu erro, devolve esse erro agora".
-É o equivalente a não colocar `try` e deixar a exceção subir, só que visível:
+Às vezes quem deve decidir o que fazer com o erro é quem chamou a sua função. Aí você usa `?`: se der erro, a sua função para ali e devolve o mesmo erro.
 
 ```jabu
-fn dividir(a: int, b: int): int ! str {
-    if b == 0 {
-        return error("divisão por zero")
+fn ler_idade(texto: str): int ! str {
+    let idade = texto.to_int()?
+    if idade < 0 {
+        return error("idade não pode ser negativa")
     }
-    return a / b
-}
-
-fn media(valores: [int]): int ! str {
-    var soma = 0
-    for v in valores {
-        soma = soma + v
-    }
-    return dividir(soma, valores.length)?
+    return idade
 }
 
 fn main() {
-    print(media([1, 2, 3]) catch 0)
-    let m = media([]) catch e {
-        print("não deu: {e}")
+    print(ler_idade("30") catch 0)
+    let idade = ler_idade("trinta") catch e {
+        print(e)
         return
     }
-    print(m)
+    print(idade)
 }
 ```
 
-`?` também funciona com opcionais: numa função que devolve `T?`, `valor?` devolve `none` se o valor for `none`.
-
-```jabu
-struct Usuario {
-    nome: str
-    email: str?
-}
-
-fn email_de(usuarios: {str: Usuario}, nome: str): str? {
-    let u = usuarios.get(nome)?
-    return u.email
-}
-
-fn main() {
-    var usuarios: {str: Usuario} = {}
-    usuarios["ana"] = Usuario { nome: "Ana", email: "ana@x.com" }
-    print(email_de(usuarios, "ana") ?? "nada")
-    print(email_de(usuarios, "zé") ?? "nada")
-}
-```
+O `?` só funciona dentro de uma função que também pode falhar. E se você chamar uma função que pode falhar sem `catch` nem `?`, a Jabu não deixa compilar. Erro esquecido não passa.
 
 ## Resumo
 
-| Escrita | Significado |
+| Escrita | Quer dizer |
 |---|---|
-| `T?` | um `T` ou `none` |
-| `x ?? padrão` | o valor de `x`, ou o padrão se for `none` |
-| `if let v = x { }` | roda o bloco só se `x` tiver valor |
-| `T ! E` | um `T`, ou um erro do tipo `E` |
-| `! E` | nada, ou um erro |
-| `return error(e)` | falha com o erro `e` |
-| `f() catch padrão` | o valor, ou o padrão se falhar |
-| `f() catch e { ... }` | trata o erro no bloco |
-| `f()?` | passa o erro (ou o `none`) para quem chamou |
-
-Um erro nunca é ignorado sem querer: chamar uma função `! str` sem `catch` nem `?` é erro de compilação.
+| `int?` | um número ou `none` |
+| `x ?? 0` | o valor de `x`, ou 0 se for `none` |
+| `if let v = x { }` | entra só se `x` tiver valor |
+| `int ! str` | um número ou um erro |
+| `! str` | nada, ou um erro |
+| `return error("...")` | falha com essa mensagem |
+| `f() catch 0` | se falhar, usa 0 |
+| `f() catch e { }` | se falhar, roda o bloco com o erro em `e` |
+| `f()?` | se falhar, devolve o erro pra quem chamou |

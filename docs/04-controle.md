@@ -1,8 +1,6 @@
 # Decisões e repetições
 
-## `if`, `else if`, `else`
-
-Sem parênteses, com chaves:
+## `if`
 
 ```jabu
 fn main() {
@@ -17,9 +15,9 @@ fn main() {
 }
 ```
 
-A condição precisa ser `bool`. `if 1 { }` é erro, então escreva `if x != 0 { }`.
+Não precisa de parênteses na condição, mas as chaves são obrigatórias.
 
-## `while`
+## `while`: repete enquanto for verdade
 
 ```jabu
 fn main() {
@@ -32,9 +30,9 @@ fn main() {
 }
 ```
 
-## `for` com intervalo
+## `for` com números
 
-`1 to 5` vai de 1 até 5, incluindo o 5:
+`1 to 5` vai do 1 até o 5, contando o 5:
 
 ```jabu
 fn main() {
@@ -42,7 +40,7 @@ fn main() {
     for i in 1 to 100 {
         soma = soma + i
     }
-    print(soma) // 5050
+    print(soma)   // 5050
 }
 ```
 
@@ -54,6 +52,8 @@ fn main() {
     for fruta in frutas {
         print(fruta)
     }
+
+    // com a posição junto
     for i, fruta in frutas {
         print("{i}: {fruta}")
     }
@@ -65,20 +65,20 @@ fn main() {
 }
 ```
 
-Mapas são percorridos na ordem em que as chaves entraram.
+## Pulando e parando
 
-## `break` e `continue`
+`continue` pula pra próxima volta, e `break` sai do laço:
 
 ```jabu
 fn main() {
     for i in 1 to 10 {
         if i % 2 == 0 {
-            continue     // pula os pares
+            continue
         }
         if i > 7 {
-            break        // para tudo
+            break
         }
-        print(i)         // 1 3 5 7
+        print(i)   // 1, 3, 5, 7
     }
 }
 ```

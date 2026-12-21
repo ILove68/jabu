@@ -1,4 +1,11 @@
 /* std/time: the clock. */
+#ifndef JABU_RUNTIME
+#include "../editor.h"
+#include "../gc.c"
+#include "../text.c"
+#include "core.c"
+#endif
+
 
 #include <time.h>
 

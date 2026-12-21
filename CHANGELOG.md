@@ -3,6 +3,25 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add things, and code that works keeps working.
 
+## [1.1.0] - 2026-12-21
+
+### Added
+
+- Import only what you need: `import std/http: get, serve, Request` brings those names, used without
+  `http.` in front. Each one can get another name with `as`: `import math: dobro as duas_vezes`.
+- Linux arm64 (Raspberry Pi, ARM servers and Termux on Android): `make dist-arm64` builds it, and
+  `install.sh` picks the right download for the machine.
+- Jabu finds `clang` too, the C compiler that Termux installs.
+
+### Changed
+
+- Paths in error messages are tidy: an import of `"../api/rest"` from `src/core` shows `src/api/rest.jabu`
+  instead of `src/core/../api/rest.jabu`.
+- `http.fetch` keeps its temporary files in `TMPDIR` when it is set (Termux has no `/tmp`).
+- The docs were rewritten to teach step by step, and every example is checked by `tools/check_docs.py`.
+- The files in `src/runtime` open without errors in VS Code: `src/runtime/editor.h` gives the editor
+  what the compiler adds when it builds a program.
+
 ## [1.0.0] - 2026-12-21
 
 The first stable version. From here on, code that works on 1.x keeps working on every 1.x.

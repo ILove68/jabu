@@ -2,8 +2,6 @@
 
 ## `let` e `var`
 
-`let` cria um valor que não muda. `var` cria uma variável que pode mudar.
-
 ```jabu
 fn main() {
     let nome = "Ana"
@@ -13,9 +11,9 @@ fn main() {
 }
 ```
 
-Tentar mudar um `let` é erro: `'nome' cannot change, declare it with 'var' instead of 'let'`.
+Use `let` pra um valor que não muda e `var` pra um que vai mudar. Se você tentar mudar um `let`, a Jabu avisa antes de rodar.
 
-O tipo é descoberto sozinho, mas você pode escrever:
+Você não precisa dizer o tipo, a Jabu descobre sozinha. Mas pode, se quiser deixar claro:
 
 ```jabu
 fn main() {
@@ -27,39 +25,46 @@ fn main() {
 }
 ```
 
-## Tipos básicos
+## Os tipos básicos
 
-| Tipo | Exemplos |
-|---|---|
-| `int` | `0`, `42`, `-7` (inteiro de 64 bits) |
-| `bool` | `true`, `false` |
-| `str` | `"olá"` (texto em UTF-8) |
+| Tipo | O que guarda | Exemplo |
+|---|---|---|
+| `int` | número inteiro | `42`, `-7` |
+| `bool` | verdadeiro ou falso | `true`, `false` |
+| `str` | texto | `"olá"` |
 
-Outros tipos são montados a partir desses: listas `[int]`, mapas `{str: int}`, opcionais `int?`,
-resultados `int ! str`, funções `fn(int): int` e as suas structs.
+Com eles você monta os outros: lista `[int]`, mapa `{str: int}`, e as suas structs.
 
-## Operadores
+## Contas e comparações
 
 ```jabu
 fn main() {
     print(7 + 3)     // 10
     print(7 - 3)     // 4
     print(7 * 3)     // 21
-    print(7 / 2)     // 3 (divisão inteira)
-    print(7 % 3)     // 1 (resto)
-    print(2 > 1 and 3 > 2)   // true
-    print(1 > 2 or 2 > 1)    // true
-    print(!true)             // false
-    print("ana" < "bia")     // true (texto compara em ordem alfabética)
-    print("a" + "b")         // ab
+    print(7 / 2)     // 3, a divisão de inteiros corta o resto
+    print(7 % 2)     // 1, o resto
+    print(10 > 3)    // true
+    print("ana" < "bia")   // true, ordem alfabética
+    print("a" + "b")       // ab
 }
 ```
 
-Comparações: `==`, `!=`, `<`, `<=`, `>`, `>=`. `<` e `>` funcionam com números e com textos.
+Pra comparar: `==`, `!=`, `<`, `<=`, `>` e `>=`. Pra juntar condições: `and`, `or` e `!` (não).
 
-## Sem surpresas
+```jabu
+fn main() {
+    let idade = 20
+    let tem_ingresso = true
+    if idade >= 18 and tem_ingresso {
+        print("pode entrar")
+    }
+    if !tem_ingresso {
+        print("compra o ingresso")
+    }
+}
+```
 
-- Uma conta que passa do limite do `int` para o programa com `panic: number too big (overflow)`,
-  em vez de virar um número errado.
-- Dividir por zero e acessar uma posição que não existe numa lista também param o programa,
-  com uma mensagem clara.
+## Quando a conta dá errado
+
+Se um número passar do limite do `int`, ou se você dividir por zero, o programa para e diz o que aconteceu. Ele não continua com um número errado escondido.

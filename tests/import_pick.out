@@ -1,0 +1,5 @@
+geometry.Point { x: 1, y: 2 }
+geometry.Point { x: 0, y: 0 }
+{"name":"Jabu"}
+[1,2]
+oi

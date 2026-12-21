@@ -1,4 +1,11 @@
 /* std/fs: files and folders. */
+#ifndef JABU_RUNTIME
+#include "../editor.h"
+#include "../gc.c"
+#include "../text.c"
+#include "core.c"
+#endif
+
 #ifdef _WIN32
 /* kernel32, declared here so TinyCC needs no Windows headers */
 typedef struct {

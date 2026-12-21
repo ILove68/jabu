@@ -78,6 +78,42 @@ static int add_module(const char *path, char *full, const char *prefix) {
     return module_count++;
 }
 
+/* "src/core/../api/rest.jabu" becomes "src/api/rest.jabu", so messages show the real place. */
+static void tidy_path(char *path) {
+    char *parts[256];
+    int count = 0;
+    int absolute = path[0] == '/' || path[0] == '\\';
+    char *copy = path + absolute;
+    char *start = copy;
+    for (char *p = copy;; p++) {
+        if (*p == '/' || *p == '\\' || *p == '\0') {
+            int end = *p == '\0';
+            *p = '\0';
+            if (strcmp(start, ".") == 0 || start[0] == '\0') {
+                /* "a/./b" and "a//b" are "a/b" */
+            } else if (strcmp(start, "..") == 0 && count > 0 && strcmp(parts[count - 1], "..") != 0) {
+                count--;
+            } else if (count < 256) {
+                parts[count++] = start;
+            }
+            if (end) break;
+            start = p + 1;
+        }
+    }
+    char tidy[4096];
+    size_t length = 0;
+    if (absolute) tidy[length++] = '/';
+    for (int i = 0; i < count && length < sizeof(tidy) - 1; i++) {
+        size_t size = strlen(parts[i]);
+        if (length + size + 2 >= sizeof(tidy)) break;
+        if (i > 0) tidy[length++] = '/';
+        memcpy(tidy + length, parts[i], size);
+        length += size;
+    }
+    tidy[length] = '\0';
+    memcpy(path, tidy, length + 1);
+}
+
 /* The path of an import, next to the file that imports it: "src/main.jabu" + "math" is "src/math.jabu". */
 static char *import_path(const Module *from, Token path) {
     size_t folder = 0;
@@ -93,6 +129,7 @@ static char *import_path(const Module *from, Token path) {
     memcpy(result + folder, path.start, (size_t)path.length);
     if (!has_extension) memcpy(result + folder + path.length, ".jabu", 5);
     result[length] = '\0';
+    tidy_path(result);
     return result;
 }
 
@@ -107,7 +144,8 @@ static void load_imports(int index) {
         snprintf(name, sizeof(name), "%.*s", import->name.length, import->name.start);
         module->imports[i] = -1;
 
-        for (int j = 0; j < i; j++) {
+        for (int j = 0; j < i && !import->is_selective; j++) {
+            if (program->imports[j].is_selective) continue;
             Token other = program->imports[j].name;
             if (other.length == import->name.length && memcmp(other.start, import->name.start, (size_t)other.length) == 0) {
                 error(module, import->path.line, "module '%s' is imported twice%s", name, "");
@@ -264,9 +302,65 @@ static void check_public(const Module *module, int target, const char *qualifier
 
 static int imported(const Module *module, const char *start, int length) {
     for (int i = 0; i < module->program.import_count; i++) {
+        if (module->program.imports[i].is_selective) continue;
         if (same(module->program.imports[i].name, start, length)) return module->imports[i];
     }
     return -1;
+}
+
+/* A name brought by "import math: dobro". Gives the module, and the name inside it in *original. */
+static int picked(const Module *module, const char *start, int length, Token *original) {
+    for (int i = 0; i < module->program.import_count; i++) {
+        const Import *import = &module->program.imports[i];
+        for (int p = 0; p < import->pick_count; p++) {
+            if (same(import->aliases[p], start, length) && module->imports[i] >= 0) {
+                *original = import->picks[p];
+                return module->imports[i];
+            }
+        }
+    }
+    return -1;
+}
+
+/* Every picked name must exist in its module, be 'pub', and not clash with a name of this file. */
+static void check_picks(const Module *module) {
+    const Program *program = &module->program;
+    for (int i = 0; i < program->import_count; i++) {
+        const Import *import = &program->imports[i];
+        int target = module->imports[i];
+        if (target < 0) continue;
+        for (int p = 0; p < import->pick_count; p++) {
+            Token pick = import->picks[p];
+            Token alias = import->aliases[p];
+            char name[100];
+            char where[100];
+            snprintf(name, sizeof(name), "%.*s", pick.length, pick.start);
+            snprintf(where, sizeof(where), "%.*s", import->path.length, import->path.start);
+            const FnDecl *fn = find_fn(&modules[target], pick.start, pick.length);
+            const StructDecl *decl = find_struct(&modules[target], pick.start, pick.length);
+            if (fn == NULL && decl == NULL) {
+                error(module, pick.line, "'%s' is not in %s", name, where);
+                continue;
+            }
+            if ((fn != NULL && !fn->is_pub) || (decl != NULL && !decl->is_pub)) {
+                error(module, pick.line, "'%s' is private: mark it with 'pub' in %s to import it", name, modules[target].path);
+                continue;
+            }
+            char local[100];
+            snprintf(local, sizeof(local), "%.*s", alias.length, alias.start);
+            if (own_fn(module, alias) || own_struct(module, alias.start, alias.length)) {
+                error(module, alias.line, "'%s' is already a name in this file, import it with another name: %s as other", local, name);
+            }
+            for (int j = 0; j < program->import_count; j++) {
+                const Import *other = &program->imports[j];
+                for (int q = 0; q < other->pick_count; q++) {
+                    if ((j < i || (j == i && q < p)) && same(other->aliases[q], alias.start, alias.length)) {
+                        error(module, alias.line, "'%s' is imported twice, use 'as' to give one of them another name%s", local, "");
+                    }
+                }
+            }
+        }
+    }
 }
 
 static Token make_token(const char *a, const char *b, int b_length, int line) {
@@ -287,8 +381,14 @@ static int is_space(char c) {
 static Token rename_type_name(const Module *module, Token name) {
     const char *dot = memchr(name.start, '.', (size_t)name.length);
     if (dot == NULL) {
-        if (module->prefix[0] != '\0' && own_struct(module, name.start, name.length)) {
-            return make_token(module->prefix, name.start, name.length, name.line);
+        if (own_struct(module, name.start, name.length)) {
+            if (module->prefix[0] != '\0') return make_token(module->prefix, name.start, name.length, name.line);
+            return name;
+        }
+        Token original;
+        int target = picked(module, name.start, name.length, &original);
+        if (target >= 0 && find_struct(&modules[target], original.start, original.length) != NULL) {
+            return make_token(modules[target].prefix, original.start, original.length, name.line);
         }
         return name;
     }
@@ -389,11 +489,31 @@ static void rename_expr(const Module *module, Expr *expr) {
             expr->left = NULL;
             return;
         }
+        /* import math: dobro, and then math.triplo() */
+        for (int i = 0; i < module->program.import_count; i++) {
+            const Import *import = &module->program.imports[i];
+            if (import->is_selective && same(import->name, qualifier.start, qualifier.length)) {
+                char text[100];
+                char path[100];
+                snprintf(text, sizeof(text), "%.*s", qualifier.length, qualifier.start);
+                snprintf(path, sizeof(path), "%.*s", import->path.length, import->path.start);
+                error(module, qualifier.line, "only some names of '%s' were imported. Add the name after the ':' "
+                      "or also write: import %s", text, path);
+                return;
+            }
+        }
     }
     if (expr->kind == EXPR_NAME) {
         Token name = expr->token;
-        if (module->prefix[0] != '\0' && !is_variable(name) && own_fn(module, name)) {
-            expr->token = make_token(module->prefix, name.start, name.length, name.line);
+        if (is_variable(name)) return;
+        if (own_fn(module, name)) {
+            if (module->prefix[0] != '\0') expr->token = make_token(module->prefix, name.start, name.length, name.line);
+            return;
+        }
+        Token original;
+        int target = picked(module, name.start, name.length, &original);
+        if (target >= 0 && find_fn(&modules[target], original.start, original.length) != NULL) {
+            expr->token = make_token(modules[target].prefix, original.start, original.length, name.line);
         }
         return;
     }
@@ -537,6 +657,8 @@ int load_program(const char *path, Arena *program_arena, Program *program) {
     }
     if (had_error) return 0;
 
+    for (int i = 0; i < module_count; i++) check_picks(&modules[i]);
+    if (had_error) return 0;
     for (int i = 0; i < module_count; i++) rename_module(&modules[i]);
     if (had_error) return 0;
     for (int i = 0; i < module_count; i++) rename_declarations(&modules[i]);

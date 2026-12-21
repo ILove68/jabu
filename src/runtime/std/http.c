@@ -1,5 +1,12 @@
 /* std/http: TCP sockets for the server, and curl for requests to other servers.
  * The HTTP itself (reading requests, routes, responses) is written in Jabu, in std/http.jabu. */
+#ifndef JABU_RUNTIME
+#include "../editor.h"
+#include "../gc.c"
+#include "../text.c"
+#include "core.c"
+#endif
+
 
 #ifndef _WIN32
 #include <netinet/in.h>
@@ -305,7 +312,9 @@ static const char *jabu_temp_path(const char *what) {
     if (folder == NULL) folder = ".";
     const char *separator = "\\";
 #else
-    const char *folder = "/tmp";
+    /* Termux (Android) has no /tmp and sets TMPDIR */
+    const char *folder = getenv("TMPDIR");
+    if (folder == NULL || folder[0] == '\0') folder = "/tmp";
     const char *separator = "/";
 #endif
     char name[96];

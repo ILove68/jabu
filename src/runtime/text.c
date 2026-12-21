@@ -1,5 +1,9 @@
 /* Text functions used by the methods of str. Positions count characters (UTF-8 code points),
  * like .length, so "olá".slice(0, 2) is "ol". */
+#ifndef JABU_RUNTIME
+#include "editor.h"
+#endif
+
 
 static size_t jabu_utf8_offset(const char *s, int64_t index) {
     size_t offset = 0;

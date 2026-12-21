@@ -1,4 +1,4 @@
-VERSION := 1.0.0
+VERSION := 1.1.0
 
 CC      ?= cc
 CFLAGS  := -std=c11 -Wall -Wextra -pedantic -DJABU_VERSION=\"$(VERSION)\"
@@ -10,7 +10,7 @@ WIN_CC  ?= x86_64-w64-mingw32-gcc
 WIN_DIST := jabu-$(VERSION)-windows-x86_64
 TCC_URL := https://download.savannah.gnu.org/releases/tinycc/tcc-0.9.27-win64-bin.zip
 
-.PHONY: all debug runtime test install uninstall dist dist-windows clean
+.PHONY: dist-arm64 all debug runtime test install uninstall dist dist-windows clean
 
 all: build/jabu
 
@@ -59,6 +59,19 @@ dist: $(SOURCES) $(HEADERS) $(EMBEDDED)
 	cp -r examples docs build/$(DIST)/
 	tar -C build -czf build/$(DIST).tar.gz $(DIST)
 	@echo "created build/$(DIST).tar.gz"
+
+# ARM64 Linux, for Raspberry Pi, ARM servers and Termux on Android.
+# A static binary with musl, made with zig: pip install ziglang
+ARM_DIST := jabu-$(VERSION)-linux-arm64
+ARM_CC ?= python3 -m ziglang cc -target aarch64-linux-musl
+
+dist-arm64: $(SOURCES) $(HEADERS) $(EMBEDDED)
+	@mkdir -p build/$(ARM_DIST)
+	$(ARM_CC) $(CFLAGS) -O2 -static $(SOURCES) -o build/$(ARM_DIST)/jabu
+	cp README.md LICENSE CHANGELOG.md build/$(ARM_DIST)/
+	cp -r examples docs build/$(ARM_DIST)/
+	tar -C build -czf build/$(ARM_DIST).tar.gz $(ARM_DIST)
+	@echo "created build/$(ARM_DIST).tar.gz"
 
 dist-windows: $(SOURCES) $(HEADERS) $(EMBEDDED)
 	@mkdir -p build/$(WIN_DIST)

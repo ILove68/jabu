@@ -1,0 +1,6 @@
+import modules/geometry: Point, nothing_here
+import std/json: parse, parse
+
+fn main() {
+    let p = geometry.origin()
+}

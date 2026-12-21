@@ -1,3 +1,6 @@
+#ifndef JABU_RUNTIME
+#include "../editor.h"
+#endif
 #include <errno.h>
 
 /* Shared by the standard library: the last error of a native call, and the program's arguments. */

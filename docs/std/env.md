@@ -1,54 +1,52 @@
-# std/env: ambiente e argumentos
+# std/env: variáveis de ambiente e argumentos
 
 ```
-import "std/env"
+import std/env
 ```
 
-| Função | Devolve | O que faz |
-|---|---|---|
-| `env.get(nome)` | `str?` | uma variável de ambiente, ou `none` |
-| `env.args()` | `[str]` | os argumentos do programa (sem o nome dele) |
+| Função | O que faz |
+|---|---|
+| `env.get(nome)` | o valor de uma variável de ambiente, ou `none` |
+| `env.args()` | o que foi escrito depois do nome do programa |
 
-Com `jabu run app.jabu a b`, `env.args()` é `["a", "b"]`. O mesmo vale para o executável de `jabu build`.
+## Variáveis de ambiente
 
-## Exemplo: porta e token
+São configurações que ficam fora do código, como a porta de um servidor ou o token de um bot. É o jeito certo de guardar senha e token: nunca escreva isso direto no código.
 
 ```jabu
-import "std/env"
+import std/env
 
 fn main() {
-    let porta = (env.get("PORT") ?? "8080").to_int() catch 8080
+    let porta = env.get("PORT") ?? "8080"
     print("porta {porta}")
 
     if let token = env.get("DISCORD_TOKEN") {
-        print("token com {token.length} caracteres")
+        print("tenho um token com {token.length} caracteres")
     } else {
-        print("defina DISCORD_TOKEN")
+        print("faltou o DISCORD_TOKEN")
     }
 }
 ```
 
-## Exemplo: uma ferramenta de linha de comando
+## Argumentos
+
+Com `jabu run soma.jabu 1 2 3`, o `env.args()` é `["1", "2", "3"]`:
 
 ```jabu
-import "std/env"
+import std/env
 
 fn main() {
-    let args = env.args()
-    if args.length == 0 {
-        print("uso: somar 1 2 3")
+    let numeros = env.args()
+    if numeros.length == 0 {
+        print("use assim: jabu run soma.jabu 1 2 3")
         return
     }
     var total = 0
-    for a in args {
-        let n = a.to_int() catch e {
-            print(e)
-            return
-        }
-        total = total + n
+    for texto in numeros {
+        total = total + (texto.to_int() catch 0)
     }
     print(total)
 }
 ```
 
-Nunca coloque tokens e senhas no código: leia de uma variável de ambiente.
+Funciona do mesmo jeito com o executável do `jabu build`: `./build/soma 1 2 3`.

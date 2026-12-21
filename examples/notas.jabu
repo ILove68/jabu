@@ -1,0 +1,141 @@
+// API de notas feita em Jabu.
+// Rode com: jabu run main.jabu
+// E abra http://localhost:8080
+
+import std/http
+import std/json
+import std/fs
+import std/time
+import std/env
+
+// As notas ficam salvas nesse arquivo, então não somem quando a API reinicia.
+fn arquivo(): str {
+    return env.get("NOTES_FILE") ?? "data/notes.json"
+}
+
+// Toda resposta passa por aqui. O http.cors deixa um site em outro domínio chamar a API.
+fn responder(status: int, valor: json.Value): http.Response {
+    return http.cors(http.json(status, json.encode(valor)))
+}
+
+fn erro(status: int, mensagem: str): http.Response {
+    var corpo = json.object()
+    corpo = json.set(corpo, "erro", json.str(mensagem))
+    return responder(status, corpo)
+}
+
+// O arquivo guarda {"proximo": 1, "notas": {"1": {...}, "2": {...}}}
+fn carregar(): json.Value {
+    var vazio = json.object()
+    vazio = json.set(vazio, "proximo", json.num(1))
+    vazio = json.set(vazio, "notas", json.object())
+
+    let texto = fs.read(arquivo()) catch e {
+        return vazio
+    }
+    let dados = json.parse(texto) catch e {
+        print("o arquivo de notas está quebrado, comecei do zero: {e}")
+        return vazio
+    }
+    return dados
+}
+
+fn salvar(dados: json.Value): ! str {
+    fs.write(arquivo(), json.encode(dados))?
+}
+
+fn notas_de(dados: json.Value): json.Value {
+    return json.get(dados, "notas") ?? json.object()
+}
+
+fn inicio(req: http.Request): http.Response {
+    var rotas = json.array()
+    rotas = json.push(rotas, json.str("GET /notas"))
+    rotas = json.push(rotas, json.str("POST /notas"))
+    rotas = json.push(rotas, json.str("GET /notas/:id"))
+    rotas = json.push(rotas, json.str("DELETE /notas/:id"))
+
+    var corpo = json.object()
+    corpo = json.set(corpo, "nome", json.str("API de notas em Jabu"))
+    corpo = json.set(corpo, "rotas", rotas)
+    return responder(200, corpo)
+}
+
+fn listar(req: http.Request): http.Response {
+    let notas = notas_de(carregar())
+    var lista = json.array()
+    for id in json.keys(notas) {
+        if let nota = json.get(notas, id) {
+            lista = json.push(lista, nota)
+        }
+    }
+    return responder(200, lista)
+}
+
+fn criar(req: http.Request): http.Response {
+    let entrada = json.parse(req.body) catch e {
+        return erro(400, "o corpo precisa ser um JSON: {e}")
+    }
+    let texto = (json.text(entrada, "texto") ?? "").trim()
+    if texto == "" {
+        return erro(400, "mande o texto da nota: \{\"texto\": \"...\"\}")
+    }
+
+    var dados = carregar()
+    let id = json.int(dados, "proximo") ?? 1
+
+    var nota = json.object()
+    nota = json.set(nota, "id", json.num(id))
+    nota = json.set(nota, "texto", json.str(texto))
+    nota = json.set(nota, "criada_em", json.str(time.format(time.now())))
+
+    dados = json.set(dados, "notas", json.set(notas_de(dados), "{id}", nota))
+    dados = json.set(dados, "proximo", json.num(id + 1))
+    salvar(dados) catch e {
+        return erro(500, "não consegui salvar: {e}")
+    }
+    return responder(201, nota)
+}
+
+fn ver(req: http.Request): http.Response {
+    let id = req.params["id"]
+    if let nota = json.get(notas_de(carregar()), id) {
+        return responder(200, nota)
+    }
+    return erro(404, "não existe a nota {id}")
+}
+
+fn apagar(req: http.Request): http.Response {
+    let id = req.params["id"]
+    var dados = carregar()
+    let notas = notas_de(dados)
+    if json.get(notas, id) == none {
+        return erro(404, "não existe a nota {id}")
+    }
+    dados = json.set(dados, "notas", json.remove(notas, id))
+    salvar(dados) catch e {
+        return erro(500, "não consegui salvar: {e}")
+    }
+    return http.cors(http.text(204, ""))
+}
+
+fn main() {
+    let porta = (env.get("PORT") ?? "8080").to_int() catch 8080
+
+    fs.make_folder("data") catch e {
+        print("aviso: as notas não vão ser salvas: {e}")
+    }
+
+    let rotas = [
+        http.get("/", inicio),
+        http.get("/notas", listar),
+        http.post("/notas", criar),
+        http.get("/notas/:id", ver),
+        http.delete("/notas/:id", apagar),
+    ]
+
+    print("API rodando na porta {porta}")
+    http.serve(porta, rotas) catch e {
+        print("o servidor parou: {e}")
+    }
+}

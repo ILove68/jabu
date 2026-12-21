@@ -1,78 +1,107 @@
 # Módulos e pacotes
 
-## Seus arquivos
+## Dividindo em arquivos
 
-Cada arquivo `.jabu` é um módulo. Só o que tem `pub` pode ser usado de fora.
+Quando o programa cresce, você separa em arquivos. Cada arquivo `.jabu` é um módulo.
 
-`geometria.jabu`:
+`matematica.jabu`:
 
 ```
+pub fn dobro(x: int): int {
+    return x * 2
+}
+
 pub struct Ponto {
     x: int
     y: int
 }
 
-pub fn origem(): Ponto {
-    return Ponto { x: 0, y: 0 }
-}
-
-pub fn descrever(p: Ponto): str {
-    return "({p.x}, {p.y}) a {distancia(p)} do centro"
-}
-
-// sem pub: só este arquivo enxerga
-fn distancia(p: Ponto): int {
-    return p.x + p.y
+fn segredo(): int {
+    return 42
 }
 ```
 
-`main.jabu`:
+`main.jabu`, na mesma pasta:
 
 ```
-import geometria
-import textos/utilidades as util
+import matematica
 
 fn main() {
-    let p = geometria.Ponto { x: 3, y: 4 }
-    print(geometria.descrever(p))
-    print(util.gritar("oi"))
+    print(matematica.dobro(4))
+    let p = matematica.Ponto { x: 1, y: 2 }
+    print(p)
 }
 ```
 
-- O caminho é relativo ao arquivo que importa, sem o `.jabu`. As aspas são opcionais:
-  `import "textos/utilidades"` e `import textos/utilidades` são a mesma coisa.
-- O nome do módulo é a última parte do caminho. Com `as`, você escolhe outro nome.
-- Cada módulo tem seus próprios nomes, então duas funções `gritar` em arquivos diferentes não brigam.
-- Importar uma coisa sem `pub` dá um erro dizendo onde colocar o `pub`.
+Só o que tem `pub` pode ser usado de outro arquivo. O `segredo` ali fica só pro `matematica.jabu`.
+
+O caminho é relativo ao arquivo que está importando, sem o `.jabu`:
+
+```
+import utils/texto
+import "../compartilhado/config"
+```
+
+## Escolhendo o nome
+
+Se o nome do módulo for grande, ou se dois módulos tiverem o mesmo nome, use `as`:
+
+```
+import utils/texto as t
+
+fn main() {
+    print(t.gritar("oi"))
+}
+```
+
+## Pegando só algumas coisas
+
+Com `:` depois do nome você escolhe o que quer, e usa direto, sem o nome do módulo na frente:
+
+```
+import matematica: dobro, Ponto
+
+fn main() {
+    print(dobro(4))
+    let p = Ponto { x: 1, y: 2 }
+}
+```
+
+Também dá pra dar outro nome pra cada coisa:
+
+```
+import matematica: dobro as duas_vezes
+```
+
+Nesse caso só o que você escolheu fica disponível. Se depois quiser `matematica.outra_coisa`, adiciona `outra_coisa` na lista ou faz o import normal também.
 
 ## A biblioteca padrão
 
-Os módulos da std começam com `std/` e já vêm dentro da Jabu, sem instalar nada:
+Os módulos que começam com `std/` já vêm na Jabu, sem instalar nada:
 
 ```jabu
-import "std/fs"
-import "std/time"
+import std/time
+import std/fs: exists
 
 fn main() {
     let inicio = time.now()
-    print(fs.exists("main.jabu"))
+    print(exists("main.jabu"))
     print("levou {time.since(inicio)} ms")
 }
 ```
 
 São eles: [fs](std/fs.md), [time](std/time.md), [env](std/env.md), [json](std/json.md) e [http](std/http.md).
 
-## Pacotes
+## Pacotes da comunidade
 
-Pacotes da comunidade ficam no registro [jabulang/packages](https://github.com/jabulang/packages).
+Pacotes são módulos que outras pessoas publicaram. A lista fica em [jabulang/packages](https://github.com/jabulang/packages).
 
 ```
-jabu init                 # cria jabu.json e main.jabu
-jabu install logger       # baixa para jabu_modules/ e anota no jabu.json
-jabu remove logger
+jabu init              # começa um projeto
+jabu install logger    # instala o pacote
 ```
 
-E no código:
+E usa igual a um arquivo seu:
 
 ```
 import logger
@@ -82,5 +111,6 @@ fn main() {
 }
 ```
 
-`import "nome"` procura primeiro um arquivo seu com esse nome e depois `jabu_modules/nome`.
-Para criar e publicar o seu, veja [Criando um pacote](guias/pacotes.md).
+A Jabu guarda os pacotes na pasta `jabu_modules` e anota no `jabu.json` quais o projeto usa. Quem baixar seu projeto roda `jabu install` e recebe todos.
+
+Quer publicar o seu? Veja [Criando um pacote](guias/pacotes.md).

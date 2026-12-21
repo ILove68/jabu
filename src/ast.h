@@ -104,10 +104,15 @@ typedef struct {
 } StructDecl;
 
 /* import math, or import "libs/math": the module is called by the last part of the path,
-   or by the name after 'as'. */
+   or by the name after 'as'.
+   import math: dobro, Ponto as P brings only those names, used without "math.". */
 typedef struct {
     Token path;
     Token name;
+    Token *picks;      /* the names in the module */
+    Token *aliases;    /* the names in this file (the same, or the one after 'as') */
+    int pick_count;
+    int is_selective;
 } Import;
 
 typedef struct {

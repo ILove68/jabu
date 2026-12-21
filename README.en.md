@@ -44,7 +44,7 @@ fn double(x: int): int {
 
 ## Installation
 
-Jabu runs on Windows and Linux (x86-64). More at [jabu.vinipires.dev](https://jabu.vinipires.dev).
+Jabu runs on Windows, Linux (x86-64 and ARM64) and Termux on Android. More at [jabu.vinipires.dev](https://jabu.vinipires.dev).
 
 ### Windows
 
@@ -66,7 +66,7 @@ This is Windows 11's **Smart App Control**. It blocks every program without a di
 
 Then run `jabu version` again.
 
-### Linux
+### Linux and Termux
 
 In a terminal:
 
@@ -74,7 +74,7 @@ In a terminal:
 curl -fsSL https://jabu.vinipires.dev/install.sh | sh
 ```
 
-Needs a C compiler such as `gcc` (`sudo apt install build-essential`).
+Needs a C compiler: `sudo apt install build-essential` on Ubuntu, or `pkg install clang` on Termux.
 
 To update later, run `jabu update`.
 
@@ -131,7 +131,7 @@ See the list and how to publish yours at [jabulang/packages](https://github.com/
 | Memory | freed on its own by a garbage collector, like Go |
 | Text | `"Hi, {name}!"`, `.split()`, `.replace()`, `.slice()`, `.index_of()`, `.to_int()`, `.join()` and more |
 | Input and output | `print(x)` and `input("question")` |
-| Modules | `import math`, `import lib/math as m`, `math.double(2)`, and `pub fn` to export |
+| Modules | `import math`, `import lib/math as m`, `import math: double`, and `pub fn` to export |
 | Packages | `jabu install name`, `import name`, and a `jabu.json` with the dependencies |
 | Files | `import std/fs`, `fs.read("a.txt")?`, `fs.write(...)`, `fs.list("folder")` |
 | JSON | `import std/json`, `json.parse(text)?`, `json.encode(value)` |

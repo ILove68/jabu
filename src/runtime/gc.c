@@ -15,6 +15,10 @@
  *
  * Edit this file, not gc_runtime.h: `make runtime` turns it into the C strings codegen.c writes.
  */
+#ifndef JABU_RUNTIME
+#include "editor.h"
+#endif
+
 
 #include <setjmp.h>
 

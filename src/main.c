@@ -43,6 +43,7 @@ static int choose_compiler(char *out, size_t size) {
 
     if (find_in_path("gcc", out, size)) return 1;
     if (find_in_path("cc", out, size)) return 1;
+    if (find_in_path("clang", out, size)) return 1;   /* Termux installs clang */
 
     char folder[512];
     if (own_folder(folder, sizeof(folder))) {

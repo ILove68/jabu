@@ -1,24 +1,30 @@
 # Começando
 
-## Instalar
+## Instalando
 
-**Windows** (PowerShell):
+No **Windows**, abre o PowerShell e cola:
 
 ```
 irm https://jabu.vinipires.dev/install.ps1 | iex
 ```
 
-**Linux**:
+No **Linux** (e no Termux, no Android):
 
 ```
 curl -fsSL https://jabu.vinipires.dev/install.sh | sh
 ```
 
-Confira com `jabu version`. Para atualizar depois, use `jabu update`.
+Fecha o terminal, abre de novo e confere:
+
+```
+jabu version
+```
+
+No Linux você também precisa de um compilador de C, porque a Jabu usa ele por baixo. No Ubuntu é `sudo apt install build-essential`, e no Termux é `pkg install clang`. No Windows ele já vem junto.
 
 ## O primeiro programa
 
-Crie `ola.jabu`:
+Cria um arquivo `ola.jabu`:
 
 ```jabu
 fn main() {
@@ -26,15 +32,15 @@ fn main() {
 }
 ```
 
-E rode:
+E roda:
 
 ```
 jabu run ola.jabu
 ```
 
-Todo programa começa pela função `main`. Código solto fora de uma função não é permitido.
+Todo programa começa pela `main`. É ali que você coloca o que quer que aconteça.
 
-## Lendo do teclado
+## Perguntando coisas pra quem usa
 
 ```jabu
 fn main() {
@@ -43,31 +49,30 @@ fn main() {
 }
 ```
 
-## Os comandos
-
-| Comando | O que faz |
-|---|---|
-| `jabu run app.jabu` | compila e roda. O que vier depois vai para o programa: `jabu run app.jabu a b` |
-| `jabu build app.jabu` | gera o executável em `build/` |
-| `jabu check app.jabu` | só procura erros, sem compilar |
-| `jabu c app.jabu` | mostra o C gerado |
-| `jabu init` | cria um projeto com `jabu.json` e `main.jabu` |
-| `jabu install nome` | instala um pacote do registro |
-| `jabu remove nome` | remove um pacote |
-| `jabu update` | atualiza a Jabu |
-| `jabu version` | mostra a versão e avisa se tem uma nova |
+`input` mostra a pergunta e espera a pessoa digitar. O `.trim()` tira os espaços que sobram nas pontas.
 
 ## Comentários
 
+Tudo depois de `//` é ignorado. Serve pra deixar anotações pra você mesmo:
+
 ```jabu
-// comentário até o fim da linha
 fn main() {
-    print(1) // também aqui
+    // isso aqui a Jabu não lê
+    print(1)
 }
 ```
 
-## Como a Jabu roda
+## Os comandos
 
-A Jabu compila o seu código para C e depois para um executável nativo, usando o gcc, o cc ou
-o TinyCC (que já vem junto no Windows). O resultado é um programa rápido que não precisa da Jabu
-instalada para rodar.
+| Comando | Pra quê |
+|---|---|
+| `jabu run app.jabu` | roda o programa |
+| `jabu check app.jabu` | só procura erros, sem rodar |
+| `jabu build app.jabu` | cria o executável na pasta `build/` |
+| `jabu init` | começa um projeto novo |
+| `jabu install nome` | instala um pacote |
+| `jabu remove nome` | remove um pacote |
+| `jabu update` | atualiza a Jabu |
+| `jabu version` | mostra a versão |
+
+O executável que o `jabu build` cria roda sozinho, em qualquer computador com o mesmo sistema, sem precisar da Jabu instalada.

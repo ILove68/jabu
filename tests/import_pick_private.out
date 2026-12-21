@@ -1,0 +1,1 @@
+tests/import_pick_private.jabu:1: error: 'pair' is private: mark it with 'pub' in tests/modules/geometry.jabu to import it

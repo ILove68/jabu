@@ -1,0 +1,1 @@
+tests/modules/core/broken_path.jabu:1: error: could not find module 'rest': there is no tests/modules/nowhere/rest.jabu

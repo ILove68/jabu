@@ -726,11 +726,41 @@ static void parse_import(Parser *parser, Import *import) {
         }
     }
     if (name.length > 5 && memcmp(name.start + name.length - 5, ".jabu", 5) == 0) name.length -= 5;
+    int renamed = 0;
     if (match(parser, TOKEN_AS)) {
         expect(parser, TOKEN_IDENT, "expected a name after 'as'");
         name = parser->previous;
+        renamed = 1;
     }
     import->name = name;
+    import->picks = NULL;
+    import->aliases = NULL;
+    import->pick_count = 0;
+    import->is_selective = 0;
+
+    /* import jabcord: Client, send as enviar */
+    if (match(parser, TOKEN_COLON)) {
+        if (renamed) {
+            error_at(parser, parser->previous, "use 'as' on each name instead: import module: name as other");
+        }
+        import->is_selective = 1;
+        int pick_capacity = 0;
+        int alias_capacity = 0;
+        do {
+            expect(parser, TOKEN_IDENT, "expected a name to import after ':' (import module: name, other)");
+            Token pick = parser->previous;
+            Token alias = pick;
+            if (match(parser, TOKEN_AS)) {
+                expect(parser, TOKEN_IDENT, "expected a name after 'as'");
+                alias = parser->previous;
+            }
+            import->picks = grow(parser, import->picks, import->pick_count, &pick_capacity, sizeof(Token));
+            import->aliases = grow(parser, import->aliases, import->pick_count, &alias_capacity, sizeof(Token));
+            import->picks[import->pick_count] = pick;
+            import->aliases[import->pick_count] = alias;
+            import->pick_count++;
+        } while (match(parser, TOKEN_COMMA));
+    }
 
     int valid = name.length > 0 && (isalpha((unsigned char)name.start[0]) || name.start[0] == '_');
     for (int i = 0; i < name.length && valid; i++) {

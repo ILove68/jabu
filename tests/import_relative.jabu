@@ -1,0 +1,5 @@
+import modules/core/uses_api
+
+fn main() {
+    print(uses_api.call())
+}

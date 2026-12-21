@@ -1,0 +1,4 @@
+import modules/core/broken_path
+
+fn main() {
+}

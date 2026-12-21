@@ -1,0 +1,1 @@
+tests/import_pick_only.jabu:4: error: only some names of 'geometry' were imported. Add the name after the ':' or also write: import modules/geometry

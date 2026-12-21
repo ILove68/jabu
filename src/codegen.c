@@ -2236,6 +2236,7 @@ static void emit_signature(Gen *gen, const FnDecl *fn) {
 }
 
 static const char *runtime[] = {
+    "#define JABU_RUNTIME 1\n",
     "#ifndef _WIN32\n",
     "#define _POSIX_C_SOURCE 200809L\n",
     "#define _DEFAULT_SOURCE\n",

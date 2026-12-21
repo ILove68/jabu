@@ -1,0 +1,5 @@
+import "../nowhere/rest"
+
+pub fn call(): str {
+    return "x"
+}

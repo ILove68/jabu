@@ -18,6 +18,10 @@ static const char *gc_runtime[] = {
     " *\n",
     " * Edit this file, not gc_runtime.h: `make runtime` turns it into the C strings codegen.c writes.\n",
     " */\n",
+    "#ifndef JABU_RUNTIME\n",
+    "#include \"editor.h\"\n",
+    "#endif\n",
+    "\n",
     "\n",
     "#include <setjmp.h>\n",
     "\n",
@@ -254,6 +258,10 @@ static const char *gc_runtime[] = {
 static const char *text_runtime[] = {
     "/* Text functions used by the methods of str. Positions count characters (UTF-8 code points),\n",
     " * like .length, so \"olá\".slice(0, 2) is \"ol\". */\n",
+    "#ifndef JABU_RUNTIME\n",
+    "#include \"editor.h\"\n",
+    "#endif\n",
+    "\n",
     "\n",
     "static size_t jabu_utf8_offset(const char *s, int64_t index) {\n",
     "    size_t offset = 0;\n",
@@ -381,6 +389,9 @@ static const char *text_runtime[] = {
 };
 
 static const char *std_core_runtime[] = {
+    "#ifndef JABU_RUNTIME\n",
+    "#include \"../editor.h\"\n",
+    "#endif\n",
     "#include <errno.h>\n",
     "\n",
     "/* Shared by the standard library: the last error of a native call, and the program's arguments. */\n",
@@ -413,6 +424,13 @@ static const char *std_core_runtime[] = {
 
 static const char *std_env_runtime[] = {
     "/* std/env: environment variables and the program's arguments. */\n",
+    "#ifndef JABU_RUNTIME\n",
+    "#include \"../editor.h\"\n",
+    "#include \"../gc.c\"\n",
+    "#include \"../text.c\"\n",
+    "#include \"core.c\"\n",
+    "#endif\n",
+    "\n",
     "\n",
     "JABU_STD_ERRORS(env)\n",
     "\n",
@@ -439,6 +457,13 @@ static const char *std_env_runtime[] = {
 
 static const char *std_fs_runtime[] = {
     "/* std/fs: files and folders. */\n",
+    "#ifndef JABU_RUNTIME\n",
+    "#include \"../editor.h\"\n",
+    "#include \"../gc.c\"\n",
+    "#include \"../text.c\"\n",
+    "#include \"core.c\"\n",
+    "#endif\n",
+    "\n",
     "#ifdef _WIN32\n",
     "/* kernel32, declared here so TinyCC needs no Windows headers */\n",
     "typedef struct {\n",
@@ -615,6 +640,13 @@ static const char *std_fs_runtime[] = {
 static const char *std_http_runtime[] = {
     "/* std/http: TCP sockets for the server, and curl for requests to other servers.\n",
     " * The HTTP itself (reading requests, routes, responses) is written in Jabu, in std/http.jabu. */\n",
+    "#ifndef JABU_RUNTIME\n",
+    "#include \"../editor.h\"\n",
+    "#include \"../gc.c\"\n",
+    "#include \"../text.c\"\n",
+    "#include \"core.c\"\n",
+    "#endif\n",
+    "\n",
     "\n",
     "#ifndef _WIN32\n",
     "#include <netinet/in.h>\n",
@@ -920,7 +952,9 @@ static const char *std_http_runtime[] = {
     "    if (folder == NULL) folder = \".\";\n",
     "    const char *separator = \"\\\\\";\n",
     "#else\n",
-    "    const char *folder = \"/tmp\";\n",
+    "    /* Termux (Android) has no /tmp and sets TMPDIR */\n",
+    "    const char *folder = getenv(\"TMPDIR\");\n",
+    "    if (folder == NULL || folder[0] == '\\0') folder = \"/tmp\";\n",
     "    const char *separator = \"/\";\n",
     "#endif\n",
     "    char name[96];\n",
@@ -1018,6 +1052,13 @@ static const char *std_http_runtime[] = {
 
 static const char *std_json_runtime[] = {
     "/* std/json: the two things JSON needs that Jabu text can't do yet. */\n",
+    "#ifndef JABU_RUNTIME\n",
+    "#include \"../editor.h\"\n",
+    "#include \"../gc.c\"\n",
+    "#include \"../text.c\"\n",
+    "#include \"core.c\"\n",
+    "#endif\n",
+    "\n",
     "\n",
     "/* The character of a Unicode code point, as UTF-8 text. */\n",
     "static const char *jabu_std__json__char_of(int64_t code) {\n",
@@ -1053,6 +1094,13 @@ static const char *std_json_runtime[] = {
 
 static const char *std_time_runtime[] = {
     "/* std/time: the clock. */\n",
+    "#ifndef JABU_RUNTIME\n",
+    "#include \"../editor.h\"\n",
+    "#include \"../gc.c\"\n",
+    "#include \"../text.c\"\n",
+    "#include \"core.c\"\n",
+    "#endif\n",
+    "\n",
     "\n",
     "#include <time.h>\n",
     "\n",

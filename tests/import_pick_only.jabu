@@ -1,0 +1,5 @@
+import modules/geometry: Point
+
+fn main() {
+    let p = geometry.origin()
+}

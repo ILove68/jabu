@@ -1,5 +1,7 @@
 # Funções
 
+Uma função é um pedaço de código com nome, que você chama quando precisa.
+
 ```jabu
 fn dobro(x: int): int {
     return x * 2
@@ -15,30 +17,28 @@ fn main() {
 }
 ```
 
-- Os parâmetros sempre têm tipo.
-- O tipo de retorno vem depois de `:`. Sem ele, a função não devolve nada.
-- A ordem não importa: uma função pode chamar outra que está mais abaixo no arquivo.
-- Parâmetros não mudam dentro da função. Se precisar, copie para um `var`.
+- Cada parâmetro tem um tipo: `x: int`.
+- O que a função devolve vem depois dos parênteses: `: int`. Se não devolve nada, não escreve.
+- A ordem no arquivo não importa. Pode chamar uma função que está mais pra baixo.
 
-## Recursão
+## Uma função que chama ela mesma
 
 ```jabu
-fn fib(n: int): int {
-    if n < 2 {
-        return n
+fn fatorial(n: int): int {
+    if n <= 1 {
+        return 1
     }
-    return fib(n - 1) + fib(n - 2)
+    return n * fatorial(n - 1)
 }
 
 fn main() {
-    print(fib(30))
+    print(fatorial(10))
 }
 ```
 
-## Funções como valor
+## Passando uma função pra outra
 
-Uma função pode ser guardada numa variável, numa lista ou passada para outra função.
-O tipo é escrito como `fn(parâmetros): retorno`.
+Uma função também é um valor. Dá pra guardar numa variável ou passar como parâmetro. O tipo dela é escrito assim: `fn(int): int`.
 
 ```jabu
 fn dobro(x: int): int {
@@ -54,17 +54,14 @@ fn aplicar(f: fn(int): int, valor: int): int {
 }
 
 fn main() {
-    print(aplicar(dobro, 5))         // 10
+    print(aplicar(dobro, 5))    // 10
+    print(aplicar(triplo, 5))   // 15
 
-    var f = dobro
-    f = triplo
-    print(f(10))                     // 30
-
-    let todas: [fn(int): int] = [dobro, triplo]
-    for g in todas {
-        print(g(7))
+    let contas: [fn(int): int] = [dobro, triplo]
+    for conta in contas {
+        print(conta(7))
     }
 }
 ```
 
-É assim que as rotas do `std/http` funcionam: cada rota guarda a função que responde.
+É assim que funcionam as rotas de uma API: cada rota guarda a função que vai responder.

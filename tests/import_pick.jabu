@@ -1,0 +1,19 @@
+import modules/geometry: Point, origin as start
+import std/json: parse, encode, object, set, str
+import std/http: Request, Response, text
+
+fn hello(req: Request): Response {
+    return text(200, "oi")
+}
+
+fn main() {
+    let p = Point { x: 1, y: 2 }
+    print(p)
+    print(start())
+    var user = object()
+    user = set(user, "name", str("Jabu"))
+    print(encode(user))
+    let value = parse("[1, 2]") catch object()
+    print(encode(value))
+    print(hello(Request { method: "GET", path: "/", query: {}, params: {}, headers: {}, body: "" }).body)
+}

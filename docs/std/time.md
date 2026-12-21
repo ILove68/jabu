@@ -1,45 +1,50 @@
 # std/time: relógio e espera
 
 ```
-import "std/time"
+import std/time
 ```
 
-| Função | Devolve | O que faz |
-|---|---|---|
-| `time.now()` | `int` | milissegundos desde 1/1/1970 (UTC) |
-| `time.since(inicio)` | `int` | milissegundos desde `inicio` |
-| `time.sleep(ms)` | | espera `ms` milissegundos |
-| `time.format(ms)` | `str` | `"2026-12-21 13:03:11"` em UTC |
+| Função | O que faz |
+|---|---|
+| `time.now()` | a hora atual, em milissegundos |
+| `time.since(inicio)` | quantos milissegundos passaram desde `inicio` |
+| `time.sleep(ms)` | espera esse tempo |
+| `time.format(ms)` | a data e a hora como texto: `2026-12-21 13:03:11` |
 
-## Exemplo: medindo tempo
+O horário do `format` é UTC, que é o de Brasília mais 3 horas.
+
+## Medindo quanto tempo algo leva
 
 ```jabu
-import "std/time"
+import std/time
 
-fn fib(n: int): int {
-    if n < 2 {
-        return n
+fn contar(n: int): int {
+    var total = 0
+    for i in 1 to n {
+        total = total + i % 7
     }
-    return fib(n - 1) + fib(n - 2)
+    return total
 }
 
 fn main() {
     let inicio = time.now()
-    print(fib(32))
+    print(contar(5000000))
     print("levou {time.since(inicio)} ms")
 }
 ```
 
-## Exemplo: contagem regressiva
+## Contagem regressiva
 
 ```jabu
-import "std/time"
+import std/time
 
 fn main() {
-    for i in 1 to 3 {
-        print(4 - i)
+    var n = 3
+    while n > 0 {
+        print(n)
         time.sleep(1000)
+        n = n - 1
     }
-    print("já! {time.format(time.now())}")
+    print("já!")
 }
 ```

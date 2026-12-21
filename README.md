@@ -44,7 +44,7 @@ fn double(x: int): int {
 
 ## Instalação
 
-A Jabu roda no Windows e no Linux (x86-64). Mais detalhes em [jabu.vinipires.dev](https://jabu.vinipires.dev).
+A Jabu roda no Windows, no Linux (x86-64 e ARM64) e no Termux, no Android. Mais detalhes em [jabu.vinipires.dev](https://jabu.vinipires.dev).
 
 ### Windows
 
@@ -66,7 +66,7 @@ Isso é o **Controle Inteligente de Aplicativos** (Smart App Control) do Windows
 
 Depois é só rodar `jabu version` de novo.
 
-### Linux
+### Linux e Termux
 
 No terminal:
 
@@ -74,7 +74,7 @@ No terminal:
 curl -fsSL https://jabu.vinipires.dev/install.sh | sh
 ```
 
-Precisa de um compilador C, como o `gcc` (`sudo apt install build-essential`).
+Precisa de um compilador C: no Ubuntu, `sudo apt install build-essential`, e no Termux, `pkg install clang`.
 
 Para atualizar depois, é só rodar `jabu update`.
 
@@ -131,7 +131,7 @@ Veja a lista e como publicar o seu em [jabulang/packages](https://github.com/jab
 | Memória | liberada sozinha por um coletor de lixo, como no Go |
 | Texto | `"Olá, {nome}!"`, `.split()`, `.replace()`, `.slice()`, `.index_of()`, `.to_int()`, `.join()` e mais |
 | Entrada e saída | `print(x)` e `input("pergunta")` |
-| Módulos | `import math`, `import lib/math as m`, `math.dobro(2)`, e `pub fn` para exportar |
+| Módulos | `import math`, `import lib/math as m`, `import math: dobro`, e `pub fn` para exportar |
 | Pacotes | `jabu install nome`, `import nome`, e um `jabu.json` com as dependências |
 | Arquivos | `import std/fs`, `fs.read("a.txt")?`, `fs.write(...)`, `fs.list("pasta")` |
 | JSON | `import std/json`, `json.parse(texto)?`, `json.encode(valor)` |

@@ -1,0 +1,2 @@
+tests/import_pick_errors.jabu:1: error: 'nothing_here' is not in modules/geometry
+tests/import_pick_errors.jabu:2: error: 'parse' is imported twice, use 'as' to give one of them another name

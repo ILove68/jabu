@@ -1,24 +1,17 @@
 # Memória
 
-Na Jabu você não precisa liberar memória. Um **coletor de lixo** (GC) acha o que não é mais
-usado e reaproveita aquele espaço.
+Em Jabu você não precisa liberar memória. Quando um texto, lista ou struct não é mais usado por ninguém, a Jabu percebe e reaproveita aquele espaço sozinha. Isso se chama coletor de lixo, e é a mesma ideia do Go, do Java e do JavaScript.
 
-## Como funciona
+## Como ela faz isso
 
-- **Mark-sweep conservador:** quando chega a hora, o GC olha a pilha e os registradores, marca tudo
-  que ainda dá para alcançar e libera o resto.
-- **Blocos por tamanho:** objetos pequenos ficam em blocos de 64 KB separados por tamanho, o que deixa
-  alocar quase tão rápido quanto empilhar. Objetos grandes (acima de 2 KB) ganham espaço próprio.
-- **Ritmo:** uma coleta acontece quando a memória em uso dobra desde a anterior (como o `GOGC=100` do Go),
-  com um mínimo de 4 MB. Programas pequenos quase nunca coletam.
+De tempos em tempos a Jabu olha o que o programa ainda consegue alcançar, a partir das variáveis que estão em uso, e marca tudo. O que não foi marcado não tem mais como ser usado, então volta a ser espaço livre.
 
-## Na prática
+Ela faz essa limpeza quando a memória em uso dobra desde a última vez. Programas pequenos quase nunca precisam limpar nada.
 
-Um laço de 3 milhões de voltas criando textos novos fica em cerca de 13 MB.
-Um servidor `std/http` atendendo milhares de requisições fica parado em uns 2,5 MB.
+## Quanto gasta
 
-## O que isso significa para você
+Um teste que dá 3 milhões de voltas criando texto, lista e mapa em cada uma fica em uns 13 MB. Uma API com `std/http` atendendo milhares de requisições fica parada em uns 2,5 MB.
 
-- Crie textos, listas e structs à vontade. Eles somem sozinhos quando ninguém mais usa.
-- Listas e mapas são valores: passar para uma função entrega uma cópia, então ninguém mexe nos seus dados por trás.
-- Não existe `null` para dar erro de acesso: o que pode faltar é `T?`, e o compilador cobra.
+## O que isso muda pra você
+
+Nada, e é essa a ideia. Cria o que precisar, quantas vezes precisar. Você não precisa de `free`, de `delete` nem de se preocupar com vazamento.

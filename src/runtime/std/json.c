@@ -1,4 +1,11 @@
 /* std/json: the two things JSON needs that Jabu text can't do yet. */
+#ifndef JABU_RUNTIME
+#include "../editor.h"
+#include "../gc.c"
+#include "../text.c"
+#include "core.c"
+#endif
+
 
 /* The character of a Unicode code point, as UTF-8 text. */
 static const char *jabu_std__json__char_of(int64_t code) {

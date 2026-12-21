@@ -1,8 +1,10 @@
-# Publicando na Discloud e no Docker
+# Colocando no ar
 
-A pasta `Jabu - Discloud/api` já vem pronta com tudo isto.
+Seu programa em Jabu vira um executável. Pra colocar na internet você precisa de um lugar que compile e rode ele. O jeito mais simples é com um `Dockerfile`, que funciona na Discloud e em qualquer hospedagem com Docker.
 
-## Docker
+## O Dockerfile
+
+Coloca esse arquivo do lado do seu `main.jabu`:
 
 ```
 FROM debian:bookworm-slim AS build
@@ -16,45 +18,42 @@ RUN jabu build main.jabu
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates
-COPY --from=build /app/build/main /app/api
 WORKDIR /app
+COPY --from=build /app/build/main /app/api
 ENV PORT=8080
 EXPOSE 8080
 CMD ["/app/api"]
 ```
+
+A primeira parte baixa a Jabu e compila. A segunda pega só o executável pronto, então a imagem final fica pequena.
+
+Se o seu projeto tiver mais arquivos `.jabu`, troca o `COPY main.jabu .` por `COPY . .`.
+
+Testando no seu PC:
 
 ```
 docker build -t minha-api .
 docker run --rm -p 8080:8080 minha-api
 ```
 
-A imagem final só tem o programa compilado, sem compilador e sem a Jabu.
+## Na Discloud
 
-## Discloud
-
-A Discloud roda Python e Node, não Docker. O truque é um `start.py` pequeno que baixa a Jabu,
-compila e troca o processo pelo seu programa. Ele está em `Jabu - Discloud/api/start.py`.
-
-`discloud.config`:
+Do lado do Dockerfile, cria o `discloud.config`:
 
 ```
-NAME=Jabu API
+NAME=Minha API
 TYPE=site
-ID=meu-subdominio
-MAIN=start.py
+ID=minha-api
+MAIN=Dockerfile
 RAM=512
-APT=go-build, tools
-VERSION=latest
 ```
 
-- `APT=go-build` instala o gcc, que a Jabu usa para compilar.
-- `APT=tools` instala o curl, que o `http.fetch` usa.
-- Sites usam a porta 8080, que é o padrão quando `PORT` não existe.
-- Para um bot sem site, use `TYPE=bot` e tire o `ID`.
+O `ID` vira o endereço: `minha-api.discloud.app`. Depois é só compactar a pasta num `.zip` e mandar pelo painel, ou rodar `discloud up`.
 
-Mande a pasta num `.zip` (sem `build`, `data` e `.jabu`) pelo painel ou com `discloud up`.
+Pra um bot, que não precisa de endereço, use `TYPE=bot` e apague a linha do `ID`.
 
-## Outros lugares
+## Lembretes
 
-Qualquer serviço que rode Docker (Railway, Fly.io, Render, uma VPS) funciona com o Dockerfile acima.
-Numa VPS Linux, dá até para pular o Docker: `jabu build main.jabu` e rodar `build/main`.
+- Seu programa precisa usar a porta da variável `PORT`. Os exemplos fazem isso com `env.get("PORT") ?? "8080"`.
+- Token e senha vão em variável de ambiente, nunca no código.
+- Arquivos que o programa cria dentro do container somem quando você sobe uma versão nova.

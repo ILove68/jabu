@@ -1,4 +1,11 @@
 /* std/env: environment variables and the program's arguments. */
+#ifndef JABU_RUNTIME
+#include "../editor.h"
+#include "../gc.c"
+#include "../text.c"
+#include "core.c"
+#endif
+
 
 JABU_STD_ERRORS(env)
 

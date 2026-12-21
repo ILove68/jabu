@@ -1,30 +1,18 @@
 # Criando um pacote
 
-Um pacote é um repositório público no GitHub com um `jabu.json` e um `.jabu` principal.
-O passo a passo completo, com o que a verificação automática confere, está no
-[README do registro](https://github.com/jabulang/packages).
+Um pacote é um repositório no GitHub com código Jabu que outras pessoas podem instalar com `jabu install`.
 
-## 1. O repositório
+## 1. O código
+
+Cria uma pasta e começa o projeto:
 
 ```
+mkdir saudacao
+cd saudacao
 jabu init
 ```
 
-Deixe o `jabu.json` assim:
-
-```
-{
-  "name": "saudacao",
-  "version": "0.1.0",
-  "main": "saudacao.jabu",
-  "dependencies": {}
-}
-```
-
-- `name`: de 2 a 32 caracteres, só `a-z`, `0-9` e `_`, começando com letra. É o nome do `import`.
-- `main`: o arquivo que o `import saudacao` abre.
-
-`saudacao.jabu`. Só o que tem `pub` pode ser usado por quem instala:
+Escreve o `saudacao.jabu`. O que tiver `pub` é o que quem instalar vai poder usar:
 
 ```
 pub fn ola(nome: str): str {
@@ -36,14 +24,24 @@ pub fn hello(nome: str): str {
 }
 ```
 
-Testes são opcionais: cada `tests/x.jabu` com um `tests/x.out` contendo a saída esperada.
+E deixa o `jabu.json` assim:
 
-Confira com `jabu check saudacao.jabu`, faça o commit e o push, e copie o hash com `git rev-parse HEAD`.
+```
+{
+  "name": "saudacao",
+  "version": "0.1.0",
+  "main": "saudacao.jabu",
+  "dependencies": {}
+}
+```
 
-## 2. O manifest no registro
+O `name` usa só letras minúsculas, números e `_`, de 2 a 32 caracteres. É o nome que as pessoas vão escrever no `import`.
 
-Num fork de [jabulang/packages](https://github.com/jabulang/packages), crie
-`packages/saudacao/manifest.json`:
+Confere se está tudo certo com `jabu check saudacao.jabu`, sobe pro GitHub e copia o código do commit com `git rev-parse HEAD`.
+
+## 2. Publicando
+
+Faz um fork do [jabulang/packages](https://github.com/jabulang/packages) e cria o arquivo `packages/saudacao/manifest.json`:
 
 ```
 {
@@ -56,12 +54,12 @@ Num fork de [jabulang/packages](https://github.com/jabulang/packages), crie
   "repository": "https://github.com/seu-usuario/saudacao",
   "keywords": ["texto"],
   "versions": [
-    { "version": "0.1.0", "commit": "o hash completo, com 40 caracteres" }
+    { "version": "0.1.0", "commit": "o código de 40 caracteres do commit" }
   ]
 }
 ```
 
-Abra o pull request. Quando ele entrar:
+Abre o pull request. Uma verificação automática confere o arquivo e baixa o seu código. Depois que o PR entrar, qualquer pessoa pode fazer:
 
 ```
 jabu install saudacao
@@ -75,10 +73,9 @@ fn main() {
 }
 ```
 
-Para uma versão nova, adicione mais um item em `versions` com o commit novo.
+Quando lançar uma versão nova, adiciona mais uma linha em `versions` com o commit novo.
 
 ## Dicas
 
-- Use a std à vontade (`std/http`, `std/json`...). Ela já vem dentro da Jabu.
-- Erros que quem usa precisa tratar devem aparecer no tipo (`! str`), não num `print`.
-- Coloque exemplos no README, que é a primeira coisa que as pessoas leem.
+- Se algo pode dar errado, mostra no tipo (`! str`) em vez de só dar `print`. Assim quem usa decide o que fazer.
+- Coloca exemplos no README, que é a primeira coisa que as pessoas leem.

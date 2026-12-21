@@ -1,74 +1,38 @@
-# std/json: ler e escrever JSON
+# std/json: ler e montar JSON
 
 ```
-import "std/json"
+import std/json
 ```
 
-Todo valor JSON é um `json.Value`. O campo `kind` diz o que ele é:
-`"null"`, `"bool"`, `"number"`, `"string"`, `"array"` ou `"object"`.
+JSON é o formato que quase toda API usa pra mandar e receber dados. Aqui todo valor JSON é um `json.Value`.
 
-## Criando
-
-| Função | Cria |
-|---|---|
-| `json.null()` | `null` |
-| `json.boolean(b)` | `true` / `false` |
-| `json.num(n)` | um número inteiro |
-| `json.str(t)` | um texto |
-| `json.array()` | `[]` |
-| `json.object()` | `{}` |
-| `json.from_map(m)` | um objeto a partir de `{str: str}` |
-| `json.from_list(l)` | um array a partir de `[str]` |
-
-## Mudando
-
-As funções devolvem o valor novo, então guarde de volta numa `var`:
-
-| Função | O que faz |
-|---|---|
-| `json.set(obj, chave, valor)` | coloca ou troca um campo |
-| `json.remove(obj, chave)` | tira um campo |
-| `json.push(arr, valor)` | coloca no fim do array |
-
-## Lendo
-
-| Função | Devolve |
-|---|---|
-| `json.parse(texto)` | `json.Value ! str`: o erro diz o que está errado e onde |
-| `json.get(obj, chave)` | `json.Value?` |
-| `json.at(arr, i)` | `json.Value?` |
-| `json.text(obj, chave)` | `str?` se o campo for texto |
-| `json.int(obj, chave)` | `int?` se o campo for número |
-| `json.bool(obj, chave)` | `bool?` se o campo for booleano |
-| `json.keys(obj)` | `[str]` na ordem do texto |
-| `json.encode(valor)` | o texto JSON |
-| `json.quote(texto)` | o texto entre aspas, com escapes |
-
-## Exemplo: montando uma resposta
+## Montando
 
 ```jabu
-import "std/json"
+import std/json
 
 fn main() {
-    var user = json.object()
-    user = json.set(user, "nome", json.str("Ana"))
-    user = json.set(user, "idade", json.num(20))
-    user = json.set(user, "admin", json.boolean(false))
+    var usuario = json.object()
+    usuario = json.set(usuario, "nome", json.str("Ana"))
+    usuario = json.set(usuario, "idade", json.num(20))
+    usuario = json.set(usuario, "admin", json.boolean(false))
 
     var tags = json.array()
     tags = json.push(tags, json.str("jabu"))
     tags = json.push(tags, json.str("dev"))
-    user = json.set(user, "tags", tags)
+    usuario = json.set(usuario, "tags", tags)
 
-    print(json.encode(user))
+    print(json.encode(usuario))
     // {"nome":"Ana","idade":20,"admin":false,"tags":["jabu","dev"]}
 }
 ```
 
-## Exemplo: lendo o que chegou
+`set` e `push` devolvem o valor já mudado, por isso o `usuario = json.set(usuario, ...)`.
+
+## Lendo
 
 ```jabu
-import "std/json"
+import std/json
 
 fn main() {
     let texto = "\{\"nome\": \"Bia\", \"idade\": 25, \"cidade\": \{\"nome\": \"Recife\"\}\}"
@@ -85,16 +49,49 @@ fn main() {
     if let cidade = json.get(dados, "cidade") {
         print("mora em {json.text(cidade, "nome") ?? "?"}")
     }
-
-    for chave in json.keys(dados) {
-        print(chave)
-    }
 }
 ```
 
-Lembre: dentro de um texto da Jabu, `{` abre interpolação. Para escrever JSON à mão, use `\{` e `\}`.
+Os campos podem não existir, por isso `text`, `int` e `get` devolvem opcionais e você completa com `??`.
 
-## Limites desta versão
+Se o JSON estiver quebrado, o erro diz o que está errado e em que posição. Por exemplo: `the key 'a' has no value (position 6)`.
 
-- Números são inteiros (`int`). Um número com casas decimais, como `3.14`, vira `3` em `json.int`,
-  mas o texto original fica guardado e sai igual no `json.encode`.
+Dentro das aspas da Jabu, `{` abre a interpolação. Pra escrever JSON na mão você usa `\{` e `\}`, como no exemplo. Normalmente o JSON vem de fora (de um arquivo ou de uma requisição), então isso quase não aparece.
+
+## Tudo do std/json
+
+**Criar:**
+
+| | |
+|---|---|
+| `json.object()` | `{}` |
+| `json.array()` | `[]` |
+| `json.str(t)` | um texto |
+| `json.num(n)` | um número |
+| `json.boolean(b)` | `true` ou `false` |
+| `json.null()` | `null` |
+| `json.from_map(m)` | um objeto a partir de um `{str: str}` |
+| `json.from_list(l)` | um array a partir de um `[str]` |
+
+**Mudar:**
+
+| | |
+|---|---|
+| `json.set(obj, chave, valor)` | coloca ou troca um campo |
+| `json.remove(obj, chave)` | tira um campo |
+| `json.push(arr, valor)` | coloca no fim do array |
+
+**Ler:**
+
+| | |
+|---|---|
+| `json.parse(texto)` | transforma o texto em `json.Value` (pode falhar) |
+| `json.encode(valor)` | transforma em texto |
+| `json.get(obj, chave)` | um campo, como `json.Value?` |
+| `json.at(arr, i)` | um item do array, como `json.Value?` |
+| `json.text(obj, chave)` | o campo como `str?` |
+| `json.int(obj, chave)` | o campo como `int?` |
+| `json.bool(obj, chave)` | o campo como `bool?` |
+| `json.keys(obj)` | os nomes dos campos |
+
+Por enquanto os números são inteiros. Um `3.14` vira `3` no `json.int`, mas sai certinho de volta no `encode`.

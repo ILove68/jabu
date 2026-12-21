@@ -1,62 +1,70 @@
 # std/fs: arquivos e pastas
 
 ```
-import "std/fs"
+import std/fs
 ```
 
-| Função | Devolve | O que faz |
-|---|---|---|
-| `fs.read(caminho)` | `str ! str` | o arquivo inteiro como texto |
-| `fs.write(caminho, texto)` | `! str` | escreve, trocando o que tinha. Cria o arquivo se não existir |
-| `fs.append(caminho, texto)` | `! str` | escreve no fim do arquivo |
-| `fs.remove(caminho)` | `! str` | apaga um arquivo |
-| `fs.exists(caminho)` | `bool` | existe um arquivo ou pasta ali? |
-| `fs.is_folder(caminho)` | `bool` | é uma pasta? |
-| `fs.make_folder(caminho)` | `! str` | cria a pasta e as de cima que faltarem (como `mkdir -p`) |
-| `fs.list(pasta)` | `[str] ! str` | nomes dentro da pasta, em ordem alfabética |
-
-Os erros dizem o arquivo e o motivo, por exemplo `could not open dados.txt: No such file or directory`.
-
-## Exemplo: um diário
+## Lendo e escrevendo
 
 ```jabu
-import "std/fs"
-import "std/time"
+import std/fs
 
 fn main() {
-    fs.make_folder("diario") catch e {
+    fs.write("notas.txt", "comprar pão\n") catch e {
+        print(e)
+        return
+    }
+    fs.append("notas.txt", "estudar Jabu\n") catch e {
         print(e)
         return
     }
 
-    let hoje = time.format(time.now()).slice(0, 10)
-    let arquivo = "diario/{hoje}.txt"
-    fs.append(arquivo, "- escrevi meu primeiro programa em Jabu\n") catch e {
-        print("não consegui escrever: {e}")
+    let texto = fs.read("notas.txt") catch ""
+    print(texto)
+}
+```
+
+`write` troca o conteúdo do arquivo (e cria se não existir). `append` coloca no fim. `read` devolve tudo como texto.
+
+Tudo isso pode falhar: o arquivo pode não existir, a pasta pode não ter permissão. Por isso você sempre trata com `catch` ou `?`. A mensagem do erro diz qual arquivo e o motivo.
+
+## Pastas
+
+```jabu
+import std/fs
+
+fn main() {
+    fs.make_folder("fotos/2026") catch e {
+        print(e)
         return
     }
 
-    let paginas = fs.list("diario") catch []
-    for pagina in paginas {
-        let texto = fs.read("diario/{pagina}") catch ""
-        print("{pagina}: {texto.split("\n").length - 1} linhas")
+    let nomes = fs.list(".") catch []
+    for nome in nomes {
+        if fs.is_folder(nome) {
+            print("pasta: {nome}")
+        } else {
+            print("arquivo: {nome}")
+        }
     }
 }
 ```
 
-## Exemplo: configuração com valor padrão
+`make_folder` cria as pastas que faltarem no caminho, e não reclama se já existir. `list` devolve os nomes em ordem alfabética.
 
-```jabu
-import "std/fs"
+## Tudo do std/fs
 
-fn ler_config(): str {
-    if !fs.exists("config.txt") {
-        return "padrão"
-    }
-    return fs.read("config.txt") catch "padrão"
-}
+| Função | O que faz |
+|---|---|
+| `fs.read(caminho)` | lê o arquivo inteiro |
+| `fs.write(caminho, texto)` | escreve, trocando o que tinha |
+| `fs.append(caminho, texto)` | escreve no fim |
+| `fs.remove(caminho)` | apaga o arquivo |
+| `fs.exists(caminho)` | tem arquivo ou pasta ali? |
+| `fs.is_folder(caminho)` | é uma pasta? |
+| `fs.make_folder(caminho)` | cria a pasta |
+| `fs.list(pasta)` | os nomes dentro da pasta |
 
-fn main() {
-    print(ler_config())
-}
-```
+`exists` e `is_folder` nunca falham, só dizem `true` ou `false`. As outras podem falhar.
+
+Por enquanto o `read` lê texto. Arquivo binário, como imagem, ainda não dá.

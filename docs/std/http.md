@@ -1,13 +1,13 @@
-# std/http: servidores web e requisições
+# std/http: criando uma API
 
 ```
-import "std/http"
+import std/http
 ```
 
-## Um servidor em 10 linhas
+## Uma API em 10 linhas
 
 ```jabu
-import "std/http"
+import std/http
 
 fn ola(req: http.Request): http.Response {
     let nome = req.query.get("nome") ?? "mundo"
@@ -22,11 +22,11 @@ fn main() {
 }
 ```
 
-Rode e abra http://localhost:8080/?nome=Ana. Cada requisição aparece no terminal: `GET / 200`.
+Roda e abre http://localhost:8080/?nome=Ana no navegador. Cada requisição aparece no terminal, tipo `GET / 200`.
 
 ## Rotas
 
-Cada rota liga um método e um caminho a uma função `fn(http.Request): http.Response`.
+Uma rota liga um caminho a uma função. A função recebe a requisição e devolve a resposta.
 
 ```
 http.get("/usuarios", listar)
@@ -34,45 +34,40 @@ http.post("/usuarios", criar)
 http.put("/usuarios/:id", trocar)
 http.patch("/usuarios/:id", editar)
 http.delete("/usuarios/:id", apagar)
-http.route("HEAD", "/x", funcao)     // qualquer método
 ```
 
-Uma parte que começa com `:` é um parâmetro: em `/usuarios/:id`, o pedido `/usuarios/7` dá `req.params["id"] == "7"`.
-A barra no fim não importa (`/usuarios/` é igual a `/usuarios`).
+Uma parte com `:` no começo é um parâmetro. Com a rota `/usuarios/:id`, quem acessa `/usuarios/7` chega na função com `req.params["id"]` valendo `"7"`.
 
-Sem rota para o caminho, a resposta é **404**. Com o caminho certo e o método errado, é **405**.
-Um `OPTIONS` (o que o navegador pergunta antes de chamar uma API de outro site) recebe 204 com CORS.
+Você não precisa tratar caminho que não existe: a Jabu responde 404 sozinha. Se o caminho existe mas com outro método (um `POST` numa rota só de `GET`), ela responde 405.
 
-## A requisição: `http.Request`
+## O que chega: `http.Request`
 
-| Campo | Tipo | Exemplo |
-|---|---|---|
-| `method` | `str` | `"POST"` |
-| `path` | `str` | `"/usuarios/7"` |
-| `query` | `{str: str}` | `?pagina=2` → `{"pagina": "2"}` |
-| `params` | `{str: str}` | `/usuarios/:id` → `{"id": "7"}` |
-| `headers` | `{str: str}` | nomes em minúsculas: `req.headers.get("authorization")` |
-| `body` | `str` | o corpo, por exemplo um JSON |
-
-## A resposta: `http.Response`
-
-| Função | Cria |
+| Campo | O que tem |
 |---|---|
-| `http.text(status, texto)` | texto puro |
+| `req.method` | `"GET"`, `"POST"`... |
+| `req.path` | o caminho, tipo `"/usuarios/7"` |
+| `req.params` | os `:parametros` da rota |
+| `req.query` | o que vem depois do `?` na URL |
+| `req.headers` | os cabeçalhos, com o nome em minúsculas |
+| `req.body` | o corpo, normalmente um JSON |
+
+## O que volta: `http.Response`
+
+| Função | Devolve |
+|---|---|
+| `http.text(status, texto)` | texto |
 | `http.html(status, html)` | uma página |
-| `http.json(status, json_texto)` | JSON. Use com `json.encode(...)` |
-| `http.redirect(url)` | 302 para outro endereço |
+| `http.json(status, texto)` | JSON (use com `json.encode`) |
+| `http.redirect(url)` | manda o navegador pra outro endereço |
 | `http.with_header(resp, nome, valor)` | a mesma resposta com mais um cabeçalho |
-| `http.cors(resp)` | a resposta liberada para sites no navegador |
+| `http.cors(resp)` | libera a resposta pra sites em outro domínio |
 
-Ou monte na mão: `http.Response { status: 418, headers: {}, body: "sou um bule" }`.
-
-## Uma API JSON completa
+## Uma API com JSON
 
 ```jabu
-import "std/http"
-import "std/json"
-import "std/env"
+import std/http
+import std/json
+import std/env
 
 fn erro(status: int, mensagem: str): http.Response {
     var corpo = json.object()
@@ -82,78 +77,55 @@ fn erro(status: int, mensagem: str): http.Response {
 
 fn somar(req: http.Request): http.Response {
     let dados = json.parse(req.body) catch e {
-        return erro(400, "JSON inválido: {e}")
+        return erro(400, "mande um JSON: {e}")
     }
     let a = json.int(dados, "a") ?? 0
     let b = json.int(dados, "b") ?? 0
+
     var corpo = json.object()
     corpo = json.set(corpo, "resultado", json.num(a + b))
     return http.json(200, json.encode(corpo))
 }
 
-fn usuario(req: http.Request): http.Response {
-    let id = req.params["id"]
-    if id == "0" {
-        return erro(404, "usuário {id} não existe")
-    }
-    var corpo = json.object()
-    corpo = json.set(corpo, "id", json.str(id))
-    return http.json(200, json.encode(corpo))
-}
-
 fn main() {
     let porta = (env.get("PORT") ?? "8080").to_int() catch 8080
-    let rotas = [
-        http.post("/somar", somar),
-        http.get("/usuarios/:id", usuario),
-    ]
+    let rotas = [http.post("/somar", somar)]
     http.serve(porta, rotas) catch e {
-        print("o servidor parou: {e}")
+        print(e)
     }
 }
 ```
 
+Testando no terminal:
+
 ```
-curl -X POST -d '{"a": 2, "b": 3}' localhost:8080/somar     # {"resultado":5}
-curl localhost:8080/usuarios/0                              # {"erro":"usuário 0 não existe"}
+curl -X POST -d '{"a": 2, "b": 3}' localhost:8080/somar
 ```
 
-## Chamando outros servidores
+A porta vem da variável `PORT`, porque é assim que a maioria das hospedagens passa a porta pro seu programa.
 
-| Função | Devolve |
-|---|---|
-| `http.fetch(metodo, url, cabecalhos, corpo)` | `http.Response ! str` |
-| `http.get_text(url)` | `str ! str`: o corpo, ou erro se o status for 400 ou mais |
-| `http.url_encode(t)` / `http.url_decode(t)` | texto seguro para URL e de volta |
-
-HTTPS funciona. Por baixo, o `fetch` usa o `curl`, que já vem no Windows 10+ e na maioria dos Linux.
+## Chamando outra API
 
 ```jabu
-import "std/http"
-import "std/json"
+import std/http
+import std/json
 
 fn main() {
     let resposta = http.fetch("GET", "https://api.github.com/repos/jabulang/jabu", {"User-Agent": "jabu"}, "") catch e {
-        print("sem internet? {e}")
+        print("não consegui: {e}")
         return
     }
-    print(resposta.status)
     let repo = json.parse(resposta.body) catch json.null()
-    print(json.int(repo, "stargazers_count") ?? 0)
+    print("estrelas: {json.int(repo, "stargazers_count") ?? 0}")
 }
 ```
 
-Mandando JSON:
+`http.fetch(método, url, cabeçalhos, corpo)` devolve uma `http.Response` com `status` e `body`. Pra um GET simples, `http.get_text(url)` já devolve o corpo direto.
 
-```
-let corpo = "\{\"content\": \"oi do Jabu\"\}"
-let r = http.fetch("POST", url, {"Content-Type": "application/json"}, corpo)?
-```
+O `fetch` usa o `curl` do sistema, que já vem no Windows 10 e 11 e na maioria dos Linux.
 
-## Limites desta versão
+## O que ainda não dá
 
-- O servidor atende **uma requisição por vez**. Para APIs pequenas e médias isso basta (cada resposta
-  leva microssegundos), mas uma rota lenta segura as outras.
-- Corpo até 10 MB e cabeçalhos até 64 KB por requisição. Uma conexão parada por 15 s é fechada.
-- O `fetch` não devolve os cabeçalhos da resposta, só o status e o corpo.
-- Ainda não há WebSocket.
+- O servidor atende uma requisição de cada vez. Pra maioria das APIs não faz diferença, mas uma rota que demora segura as outras.
+- Ainda não tem WebSocket.
+- Ainda não dá pra servir arquivo binário, como imagem.

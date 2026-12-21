@@ -12,7 +12,28 @@ struct Usuario {
     nome: str
     idade: int
     casa: Ponto
-    apelido: str?
+}
+
+fn main() {
+    var ana = Usuario { nome: "Ana", idade: 20, casa: Ponto { x: 1, y: 2 } }
+    print(ana.nome)
+
+    ana.idade = ana.idade + 1
+    ana.casa.x = 10
+    print(ana)
+}
+```
+
+Quando você cria uma struct, preenche todos os campos. Pra mudar um campo depois, a variável precisa ser `var`.
+
+O `print` mostra a struct inteira, o que ajuda muito quando você quer ver o que tem dentro.
+
+## Funções que recebem e devolvem structs
+
+```jabu
+struct Ponto {
+    x: int
+    y: int
 }
 
 fn mover(p: Ponto, quanto: int): Ponto {
@@ -20,19 +41,27 @@ fn mover(p: Ponto, quanto: int): Ponto {
 }
 
 fn main() {
-    var ana = Usuario { nome: "Ana", idade: 20, casa: Ponto { x: 1, y: 2 }, apelido: none }
-    print(ana)
-    print(ana.nome)
-
-    ana.idade = ana.idade + 1
-    ana.casa.x = 10
-    print("{ana.nome} tem {ana.idade} anos e mora em {ana.casa}")
-
-    print(mover(Ponto { x: 0, y: 0 }, 5))
+    let inicio = Ponto { x: 0, y: 0 }
+    print(mover(inicio, 5))
 }
 ```
 
-- Todos os campos precisam ser preenchidos ao criar. Para algo que pode faltar, use um opcional (`str?`) com `none`.
-- Para mudar um campo, a variável precisa ser `var`.
-- Structs podem ter listas, mapas, outras structs, opcionais e funções como campos.
-- `print` mostra a struct inteira, o que ajuda muito a depurar.
+## Campo que pode faltar
+
+Se um campo nem sempre tem valor, coloca `?` no tipo e usa `none` quando não tiver:
+
+```jabu
+struct Usuario {
+    nome: str
+    apelido: str?
+}
+
+fn main() {
+    let ana = Usuario { nome: "Ana", apelido: "Aninha" }
+    let bia = Usuario { nome: "Bia", apelido: none }
+    print(ana.apelido ?? ana.nome)
+    print(bia.apelido ?? bia.nome)
+}
+```
+
+Mais sobre isso em [Opcionais e erros](08-opcionais-e-erros.md).
