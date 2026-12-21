@@ -1,0 +1,4 @@
+tests/struct_method_errors.jabu:12: error: App has no field or function 'strat'. Did you mean 'start'?
+tests/struct_method_errors.jabu:13: error: App has no field or function 'voar'
+tests/struct_method_errors.jabu:15: error: bot.Bot has no field or function 'segredo'
+tests/struct_method_errors.jabu:16: error: 'start' expects 0 values but got 1

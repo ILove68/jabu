@@ -1,0 +1,17 @@
+import "./libs/bot.jabu"
+
+struct App {
+    nome: str
+}
+
+fn start(app: App) {
+}
+
+fn main() {
+    let app = App { nome: "x" }
+    app.strat()
+    app.voar()
+    let b = bot.novo("abc")
+    print(b.segredo())
+    app.start(1)
+}

@@ -1,0 +1,37 @@
+import "./libs/bot.jabu"
+
+struct App {
+    nome: str
+    porta: int = 3000
+    ligado: bool = false
+    ao_ligar: fn(str): str
+}
+
+fn start(app: App): App {
+    print("{app.nome} na porta {app.porta}")
+    return App { nome: app.nome, porta: app.porta, ligado: true, ao_ligar: app.ao_ligar }
+}
+
+fn mudar_porta(app: App, porta: int): App {
+    return App { nome: app.nome, porta: porta, ligado: app.ligado, ao_ligar: app.ao_ligar }
+}
+
+fn descricao(app: App): str {
+    return "{app.nome}:{app.porta} ligado={app.ligado}"
+}
+
+fn gritar(texto: str): str {
+    return texto.upper()
+}
+
+fn main() {
+    var app = App { nome: "meu app", ao_ligar: gritar }
+    app = app.start()
+    print(app.mudar_porta(8080).start().descricao())
+    print(app.ao_ligar("campo com função continua funcionando"))
+    print(start(app).descricao())
+
+    let b = bot.novo("abcdef")
+    print(b.run(["ping", "ola"]))
+    print(bot.run(b, []))
+}

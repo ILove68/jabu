@@ -3,6 +3,12 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add things, and code that works keeps working.
 
+## 1.6.0
+
+### Added
+
+- A function whose first parameter is a struct can be called on it: `app.start()` is the same as `start(app)`, and `bot.run("!", comandos)` finds `jabcord.run`. Calls can be chained: `app.com_porta(8080).start()`.
+
 ## 1.5.0
 
 ### Added

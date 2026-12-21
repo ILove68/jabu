@@ -1,0 +1,16 @@
+pub struct Bot {
+    token: str
+    prefixo: str = "!"
+}
+
+pub fn novo(token: str): Bot {
+    return Bot { token: token }
+}
+
+pub fn run(bot: Bot, comandos: [str]): str {
+    return "rodando {segredo(bot)} com {comandos.length} comandos e prefixo {bot.prefixo}"
+}
+
+fn segredo(bot: Bot): str {
+    return bot.token.slice(0, 2) + "***"
+}

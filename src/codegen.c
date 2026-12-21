@@ -1057,6 +1057,87 @@ static Type field_fn_type(Gen *gen, const Expr *callee) {
     return is_fn(type) ? type : TYPE_ERROR;
 }
 
+/* The part of "jabcord.run" after the last dot: "run". */
+static Token last_part(Token name) {
+    for (int i = name.length - 1; i >= 0; i--) {
+        if (name.start[i] == '.') {
+            Token part = name;
+            part.start += i + 1;
+            part.length -= i + 1;
+            return part;
+        }
+    }
+    return name;
+}
+
+/* The calls written as app.start(x), to count the values as the user wrote them in errors. */
+static const Expr *method_calls[256];
+static int method_call_count = 0;
+
+static int is_method_call(const Expr *expr) {
+    for (int i = 0; i < method_call_count; i++) {
+        if (method_calls[i] == expr) return 1;
+    }
+    return 0;
+}
+
+/* app.start(x) is start(app, x): any function whose first parameter is the struct.
+   It can come from the same file or, when it is pub, from a module, so bot.run() finds jabcord.run.
+   Returns 1 when the call was turned into a normal call, 0 when nothing fits (an error was reported). */
+static int struct_method(Gen *gen, Expr *expr, Type object) {
+    Expr *field = expr->left;
+    Token method = field->token;
+    const FnDecl *found = NULL;
+    int count = 0;
+    Hint hint;
+    hint_start(&hint);
+
+    for (int i = 0; i < gen->program->fn_count; i++) {
+        const FnDecl *fn = &gen->program->fns[i];
+        if (fn->param_count == 0 || fn->is_extern) continue;
+        if (!fn->is_pub && fn->path != gen->path && (fn->path == NULL || gen->path == NULL || strcmp(fn->path, gen->path) != 0)) continue;
+        if (type_from_token(gen, fn->params[0].type) != object) continue;
+        Token short_name = last_part(fn->name);
+        if (same_name(short_name, method)) {
+            if (found == NULL || !same_name(found->name, fn->name)) count++;
+            found = fn;
+        } else {
+            hint_add(&hint, method.start, method.length, short_name.start, short_name.length);
+        }
+    }
+
+    const StructDecl *decl = struct_of(object);
+    if (found == NULL) {
+        for (int i = 0; i < decl->field_count; i++) {
+            hint_add(&hint, method.start, method.length, decl->fields[i].name.start, decl->fields[i].name.length);
+        }
+        char what[200];
+        snprintf(what, sizeof(what), "%.60s has no field or function '%.80s'", type_name(object), text(method, 0));
+        error(gen, method.line, "%s%s", what, hint_text(&hint));
+        return 0;
+    }
+    if (count > 1) {
+        char what[200];
+        snprintf(what, sizeof(what), "more than one function '%.60s' takes a %.60s", text(method, 0), type_name(object));
+        error(gen, method.line, "%s, call it with its module name%s", what, "");
+        return 0;
+    }
+
+    /* rewrite app.start(x) as start(app, x) */
+    Expr **args = malloc(sizeof(Expr *) * (size_t)(expr->arg_count + 1));
+    if (args == NULL) return 0;
+    args[0] = field->left;
+    for (int i = 0; i < expr->arg_count; i++) args[i + 1] = expr->args[i];
+    expr->args = args;
+    expr->arg_count++;
+    field->kind = EXPR_NAME;
+    field->token = found->name;
+    field->token.line = method.line;
+    field->left = NULL;
+    if (method_call_count < 256) method_calls[method_call_count++] = expr;
+    return 1;
+}
+
 static Type check_call(Gen *gen, const Expr *expr) {
     int line = expr->token.line;
     Token name = expr->left->token;
@@ -1064,6 +1145,12 @@ static Type check_call(Gen *gen, const Expr *expr) {
     if (expr->left->kind == EXPR_FIELD) {
         Type type = field_fn_type(gen, expr->left);
         if (type != TYPE_ERROR) return check_value_call(gen, expr, type);
+        Type object = check_expr(gen, expr->left->left);
+        if (object == TYPE_ERROR) return TYPE_ERROR;
+        if (is_struct(object)) {
+            if (!struct_method(gen, (Expr *)expr, object)) return TYPE_ERROR;
+            return check_call(gen, expr);
+        }
         return check_method(gen, expr);
     }
     if (expr->left->kind != EXPR_NAME) {
@@ -1127,9 +1214,10 @@ static Type check_call(Gen *gen, const Expr *expr) {
         return TYPE_ERROR;
     }
     if (fn->param_count != expr->arg_count) {
+        int self = is_method_call(expr);   /* app.start(x): the app doesn't count */
+        int wanted = fn->param_count - self;
         char detail[64];
-        snprintf(detail, sizeof(detail), "%d value%s but got %d", fn->param_count,
-                 fn->param_count == 1 ? "" : "s", expr->arg_count);
+        snprintf(detail, sizeof(detail), "%d value%s but got %d", wanted, wanted == 1 ? "" : "s", expr->arg_count - self);
         error(gen, line, "'%s' expects %s", text(name, 0), detail);
         return TYPE_ERROR;
     }

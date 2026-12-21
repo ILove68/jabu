@@ -72,6 +72,35 @@ fn main() {
 }
 ```
 
+## Chamando como método
+
+Se o primeiro parâmetro de uma função é uma struct, dá pra chamar a função com um ponto, a partir da struct:
+
+```jabu
+struct App {
+    nome: str
+    porta: int = 3000
+}
+
+fn start(app: App) {
+    print("{app.nome} rodando na porta {app.porta}")
+}
+
+fn com_porta(app: App, porta: int): App {
+    return App { nome: app.nome, porta: porta }
+}
+
+fn main() {
+    let app = App { nome: "meu bot" }
+    app.start()                       // é o mesmo que start(app)
+    app.com_porta(8080).start()       // dá pra encadear
+}
+```
+
+Não precisa escrever nada de diferente na função: `app.start()` e `start(app)` são a mesma coisa, escritas de dois jeitos. Funciona também com struct de outro módulo, se a função for `pub`. Com o JabCord, por exemplo, dá pra escrever `bot.run("!", comandos)`.
+
+A struct chega na função como uma cópia. Se a função precisa mudar alguma coisa, ela devolve a struct nova, como o `com_porta` acima.
+
 ## Campo que pode faltar
 
 Se um campo nem sempre tem valor, coloca `?` no tipo e usa `none` quando não tiver:
