@@ -1,0 +1,39 @@
+import "./libs/cliente.jabu": Opcoes, novo_cliente
+
+struct Ponto {
+    x: int = 0
+    y: int = 0
+}
+
+struct Linha {
+    de: Ponto
+    ate: Ponto
+}
+
+fn origem(): Ponto {
+    return { x: 0, y: 0 }
+}
+
+fn talvez(): Ponto? {
+    return { x: 9 }
+}
+
+fn main() {
+    print(novo_cliente({ token: "abc" }))
+    print(novo_cliente({
+        token: "abc",
+        intents: ["GuildMessages"],
+        prefixo: "?",
+    }))
+    let p: Ponto = { y: 2 }
+    print(p)
+    let l = Linha { de: { x: 1 }, ate: { x: 5, y: 5 } }
+    print(l)
+    var q = origem()
+    q = { x: 7 }
+    print(q)
+    print(talvez() ?? origem())
+    let chave = "a"
+    let mapa = {chave: 1}
+    print(mapa)
+}

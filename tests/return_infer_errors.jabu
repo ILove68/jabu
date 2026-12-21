@@ -1,0 +1,23 @@
+fn fib(n: int) {
+    if n < 2 {
+        return n
+    }
+    return fib(n - 1) + fib(n - 2)
+}
+
+fn misturado(x: int) {
+    if x > 0 {
+        return 1
+    }
+    return "texto"
+}
+
+fn vazio() {
+    return []
+}
+
+fn main() {
+    print(fib(5))
+    print(misturado(1))
+    print(vazio())
+}

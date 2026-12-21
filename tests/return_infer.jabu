@@ -1,0 +1,63 @@
+struct Ponto {
+    x: int = 0
+    y: int = 0
+}
+
+fn dobro(x: int) {
+    return x * 2
+}
+
+fn saudacao(nome: str) {
+    if nome == "" {
+        return "oi, pessoa"
+    }
+    return "oi, {nome}"
+}
+
+fn nomes() {
+    return ["ana", "bia"]
+}
+
+fn ponto(x: int) {
+    return Ponto { x: x }
+}
+
+fn usa_outra(x: int) {
+    return dobro(x) + 1
+}
+
+fn achar(lista: [str], nome: str) {
+    for item in lista {
+        if item == nome {
+            return true
+        }
+    }
+    return false
+}
+
+fn contar(n: int) {
+    if n > 0 {
+        print(n)
+        contar(n - 1)
+    }
+}
+
+fn fatorial(n: int): int {
+    if n <= 1 {
+        return 1
+    }
+    return n * fatorial(n - 1)
+}
+
+fn main() {
+    print(dobro(21))
+    print(saudacao("Bea"))
+    print(nomes().join(", "))
+    print(ponto(3))
+    print(usa_outra(4))
+    print(achar(nomes(), "bia"))
+    contar(2)
+    print(fatorial(5))
+    let f = dobro
+    print(f(5))
+}

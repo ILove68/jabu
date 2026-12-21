@@ -1,0 +1,7 @@
+token=abc intents=Guilds ativo=true tentativas=3 prefixo=!
+token=abc intents=GuildMessages ativo=true tentativas=3 prefixo=?
+Ponto { x: 0, y: 2 }
+Linha { de: Ponto { x: 1, y: 0 }, ate: Ponto { x: 5, y: 5 } }
+Ponto { x: 7, y: 0 }
+Ponto { x: 9, y: 0 }
+{"a": 1}

@@ -12,6 +12,7 @@ typedef enum {
     TYPE_EMPTY_LIST,
     TYPE_EMPTY_MAP,
     TYPE_NONE,
+    TYPE_INFER,      /* the return type of "fn dobro(x: int) { return x * 2 }", before the first return */
     TYPE_STRUCT = 100,
     TYPE_LIST = 10000,
     TYPE_FN = 20000,
@@ -682,6 +683,8 @@ static void unknown_name(Gen *gen, int line, Token name, int is_call) {
 }
 
 /* The type of a function used as a value: fn dobro(x: int): int is fn(int): int. */
+static Type fn_result(Gen *gen, const FnDecl *fn);
+
 static Type type_of_fn(Gen *gen, const FnDecl *fn) {
     Type params[MAX_FN_PARAMS];
     if (fn->param_count > MAX_FN_PARAMS) {
@@ -692,7 +695,7 @@ static Type type_of_fn(Gen *gen, const FnDecl *fn) {
         params[i] = type_from_token(gen, fn->params[i].type);
         if (params[i] == TYPE_ERROR) return TYPE_ERROR;
     }
-    Type result = fn->has_return_type ? type_from_token(gen, fn->return_type) : TYPE_VOID;
+    Type result = fn_result(gen, fn);
     if (result == TYPE_ERROR) return TYPE_ERROR;
     return fn_type_of(params, fn->param_count, result);
 }
@@ -1030,6 +1033,28 @@ static Type check_method(Gen *gen, const Expr *expr) {
 }
 
 /* Calling a value of a function type, like f(2) with f: fn(int): int. */
+/* novo_cliente({ token: t }): where a struct is expected, "{ name: value }" is that struct,
+   as if it were written Opcoes { token: t }. Everywhere else it stays a map, as before. */
+static void as_struct(Gen *gen, const Expr *value, Type wanted) {
+    if (value == NULL || value->kind != EXPR_MAP) return;
+    if (is_opt(wanted)) wanted = inner_of(wanted);
+    if (!is_struct(wanted)) return;
+    for (int i = 0; i < value->arg_count; i++) {
+        if (value->keys[i]->kind != EXPR_NAME) return;   /* {"token": t} stays a map */
+    }
+    Expr *expr = (Expr *)value;
+    Token *names = malloc(sizeof(Token) * (size_t)(expr->arg_count > 0 ? expr->arg_count : 1));
+    if (names == NULL) return;
+    for (int i = 0; i < expr->arg_count; i++) names[i] = expr->keys[i]->token;
+    int line = expr->token.line;
+    expr->kind = EXPR_STRUCT;
+    expr->names = names;
+    expr->keys = NULL;
+    expr->token = struct_of(wanted)->name;
+    expr->token.line = line;
+    (void)gen;
+}
+
 static Type check_value_call(Gen *gen, const Expr *expr, Type type) {
     int line = expr->token.line;
     const FnType *fn = fn_of(type);
@@ -1041,6 +1066,7 @@ static Type check_value_call(Gen *gen, const Expr *expr, Type type) {
         return TYPE_ERROR;
     }
     for (int i = 0; i < expr->arg_count; i++) {
+        as_struct(gen, expr->args[i], fn->params[i]);
         expect_type(gen, line, fn->params[i], check_expr(gen, expr->args[i]));
     }
     return fn->result;
@@ -1068,6 +1094,87 @@ static Token last_part(Token name) {
         }
     }
     return name;
+}
+
+/* fn dobro(x: int) { return x * 2 } returns int: a function without a written return type
+   takes the type of its first "return value". To know it before the function is used, its body
+   is checked once on its own, writing the C nowhere. */
+static Type *infer_result = NULL;
+static char *infer_state = NULL;   /* 0 not yet, 1 being worked out, 2 known, 3 known from a return already seen */
+static int infer_current = -1;     /* the function being worked out */
+
+static void emit_block(Gen *gen, const Block *block);
+
+static int returns_value(const Block *block) {
+    for (int i = 0; i < block->count; i++) {
+        const Stmt *stmt = block->items[i];
+        if (stmt->kind == STMT_RETURN && stmt->value != NULL) return 1;
+        if (returns_value(&stmt->body)) return 1;
+        if (stmt->has_else && returns_value(&stmt->else_body)) return 1;
+    }
+    return 0;
+}
+
+static Type fn_result(Gen *gen, const FnDecl *fn) {
+    if (fn->has_return_type) return type_from_token(gen, fn->return_type);
+    if (fn->is_extern || infer_state == NULL || !returns_value(&fn->body)) return TYPE_VOID;
+
+    int index = (int)(fn - gen->program->fns);
+    /* fib(n - 1) inside fib: fine once "return n" has already said it is an int */
+    if (infer_state[index] == 2 || infer_state[index] == 3) return infer_result[index];
+    if (infer_state[index] == 1) {
+        char what[220];
+        snprintf(what, sizeof(what), "'%.60s' calls itself, so write its return type: fn %.60s(...): int", text(fn->name, 0),
+                 text(last_part(fn->name), 1));
+        error(gen, fn->name.line, "%s%s", what, "");
+        return TYPE_ERROR;
+    }
+    infer_state[index] = 1;
+
+#ifdef _WIN32
+    FILE *sink = fopen("NUL", "w");
+#else
+    FILE *sink = fopen("/dev/null", "w");
+#endif
+    Gen *saved = malloc(sizeof(Gen));
+    if (sink == NULL || saved == NULL) {
+        if (sink != NULL) fclose(sink);
+        free(saved);
+        infer_state[index] = 2;
+        infer_result[index] = TYPE_ERROR;
+        return TYPE_ERROR;
+    }
+    *saved = *gen;
+    gen->out = sink;
+    gen->path = fn->path;
+    gen->local_count = 0;
+    gen->depth = 0;
+    gen->loop_depth = 0;
+    gen->hoisted_count = 0;
+    gen->catch_root = NULL;
+    gen->return_type = TYPE_INFER;
+    int outer = infer_current;
+    infer_current = index;
+
+    begin_scope(gen);
+    for (int p = 0; p < fn->param_count; p++) {
+        declare(gen, fn->params[p].name, type_from_token(gen, fn->params[p].type), 0);
+    }
+    gen->depth--;
+    emit_block(gen, &fn->body);
+    gen->depth++;
+    end_scope(gen);
+
+    infer_current = outer;
+    Type result = gen->return_type == TYPE_INFER ? TYPE_VOID : gen->return_type;
+    int had_error = gen->had_error;
+    fclose(sink);
+    *gen = *saved;
+    free(saved);
+    gen->had_error |= had_error;
+    infer_state[index] = 2;
+    infer_result[index] = result;
+    return result;
 }
 
 /* The calls written as app.start(x), to count the values as the user wrote them in errors. */
@@ -1222,11 +1329,12 @@ static Type check_call(Gen *gen, const Expr *expr) {
         return TYPE_ERROR;
     }
     for (int i = 0; i < expr->arg_count; i++) {
-        Type given = check_expr(gen, expr->args[i]);
         Type wanted = type_from_token(gen, fn->params[i].type);
+        as_struct(gen, expr->args[i], wanted);
+        Type given = check_expr(gen, expr->args[i]);
         expect_type(gen, line, wanted, given);
     }
-    return fn->has_return_type ? type_from_token(gen, fn->return_type) : TYPE_VOID;
+    return fn_result(gen, fn);
 }
 
 static Type check_expr(Gen *gen, const Expr *expr) {
@@ -1486,8 +1594,9 @@ static Type check_expr(Gen *gen, const Expr *expr) {
 
             for (int i = 0; i < expr->arg_count; i++) {
                 Token name = expr->names[i];
-                Type given = check_expr(gen, expr->args[i]);
                 const Param *field = find_field(decl, name);
+                if (field != NULL) as_struct(gen, expr->args[i], type_from_token(gen, field->type));
+                Type given = check_expr(gen, expr->args[i]);
                 if (field == NULL) {
                     Hint hint;
                     hint_start(&hint);
@@ -2112,6 +2221,20 @@ static void emit_stmt(Gen *gen, const Stmt *stmt) {
     const Expr *root = stmt->kind == STMT_LET || stmt->kind == STMT_ASSIGN || stmt->kind == STMT_EXPR ? stmt->value : NULL;
     gen->catch_root = root != NULL && root->kind == EXPR_CATCH && root->block != NULL ? root : NULL;
 
+    /* let o: Opcoes = { ... }, o = { ... } and return { ... } know the struct they want */
+    if (stmt->kind == STMT_LET && stmt->has_type) as_struct(gen, stmt->value, type_from_token(gen, stmt->type));
+    if (stmt->kind == STMT_RETURN && gen->return_type != TYPE_ERROR) {
+        as_struct(gen, stmt->value, is_res(gen->return_type) ? ok_of(gen->return_type) : gen->return_type);
+    }
+    if (stmt->kind == STMT_ASSIGN && stmt->value != NULL && stmt->value->kind == EXPR_MAP) {
+        if (stmt->target != NULL) {
+            as_struct(gen, stmt->value, check_expr(gen, stmt->target));
+        } else {
+            Local *local = find_local(gen, stmt->name);
+            if (local != NULL) as_struct(gen, stmt->value, local->type);
+        }
+    }
+
     switch (stmt->kind) {
         case STMT_LET:
         case STMT_ASSIGN:
@@ -2254,6 +2377,19 @@ static void emit_stmt_inner(Gen *gen, const Stmt *stmt) {
                 break;
             }
             Type type = stmt->value != NULL ? check_expr(gen, stmt->value) : TYPE_VOID;
+            if (gen->return_type == TYPE_INFER) {
+                /* the first return of a function without a written type decides it */
+                if (type == TYPE_NONE || type == TYPE_EMPTY_LIST || type == TYPE_EMPTY_MAP) {
+                    error(gen, stmt->line, "the return type can't be guessed from %s, write it after the ')', like ': [str]'%s",
+                          type == TYPE_NONE ? "none" : type == TYPE_EMPTY_LIST ? "[]" : "{}", "");
+                    type = TYPE_ERROR;
+                }
+                gen->return_type = type;
+                if (infer_current >= 0 && infer_state[infer_current] == 1 && type != TYPE_ERROR) {
+                    infer_result[infer_current] = type;
+                    infer_state[infer_current] = 3;
+                }
+            }
             if (!assignable(gen->return_type, type)) {
                 error(gen, stmt->line, "this function returns %s but got %s", type_name(gen->return_type), type_name(type));
             }
@@ -2473,7 +2609,7 @@ static void emit_block(Gen *gen, const Block *block) {
 }
 
 static void emit_signature(Gen *gen, const FnDecl *fn) {
-    Type ret = fn->has_return_type ? type_from_token(gen, fn->return_type) : TYPE_VOID;
+    Type ret = fn_result(gen, fn);
     fprintf(gen->out, "static %s f_%s(", c_type(ret), c_name(fn->name, 0));
     if (fn->param_count == 0) {
         fprintf(gen->out, "void");
@@ -3148,7 +3284,7 @@ static void emit_functions(Gen *gen) {
                     error(gen, fn->name.line, "an extern function can only take int, bool and str%s%s", "", "");
                 }
             }
-            Type result = fn->has_return_type ? type_from_token(gen, fn->return_type) : TYPE_VOID;
+            Type result = fn_result(gen, fn);
             if (result != TYPE_VOID && result != TYPE_INT && result != TYPE_BOOL && result != TYPE_STR) {
                 error(gen, fn->name.line, "an extern function can only give back int, bool or str%s%s", "", "");
             }
@@ -3156,7 +3292,7 @@ static void emit_functions(Gen *gen) {
         }
         gen->local_count = 0;
         gen->depth = 0;
-        gen->return_type = fn->has_return_type ? type_from_token(gen, fn->return_type) : TYPE_VOID;
+        gen->return_type = fn_result(gen, fn);
 
         emit_signature(gen, fn);
         fprintf(out, " {\n");
@@ -3186,6 +3322,11 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
     gen.path = path;
     gen.out = out;
     current_program = program;
+
+    free(infer_result);
+    free(infer_state);
+    infer_result = calloc((size_t)program->fn_count + 1, sizeof(Type));
+    infer_state = calloc((size_t)program->fn_count + 1, 1);
 
     const FnDecl *main_fn = NULL;
     for (int i = 0; i < program->fn_count; i++) {

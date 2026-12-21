@@ -1,0 +1,7 @@
+import "./libs/cliente.jabu": Opcoes, novo_cliente
+
+fn main() {
+    print(novo_cliente({ tokn: "abc" }))
+    print(novo_cliente({ token: 1 }))
+    print(novo_cliente({ "token": "abc" }))
+}

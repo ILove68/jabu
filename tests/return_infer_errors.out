@@ -1,0 +1,2 @@
+tests/return_infer_errors.jabu:12: error: this function returns int but got str
+tests/return_infer_errors.jabu:16: error: the return type can't be guessed from [], write it after the ')', like ': [str]'

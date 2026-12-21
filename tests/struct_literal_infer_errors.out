@@ -1,0 +1,4 @@
+tests/struct_literal_infer_errors.jabu:4: error: cliente.Opcoes has no field 'tokn'. Did you mean 'token'?
+tests/struct_literal_infer_errors.jabu:4: error: missing field 'token' in cliente.Opcoes
+tests/struct_literal_infer_errors.jabu:5: error: expected str but got int
+tests/struct_literal_infer_errors.jabu:6: error: expected cliente.Opcoes but got {str: str}

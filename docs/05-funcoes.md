@@ -18,13 +18,37 @@ fn main() {
 ```
 
 - Cada parâmetro tem um tipo: `x: int`.
-- O que a função devolve vem depois dos parênteses: `: int`. Se não devolve nada, não escreve.
+- O que a função devolve pode vir depois dos parênteses, `: int`, mas não precisa: a Jabu descobre pelo `return`. Se não devolve nada, não escreve.
 - A ordem no arquivo não importa. Pode chamar uma função que está mais pra baixo.
+
+## Sem escrever o tipo de retorno
+
+```jabu
+fn dobro(x: int) {
+    return x * 2
+}
+
+fn nomes() {
+    return ["Ana", "Bia"]
+}
+
+fn main() {
+    print(dobro(21) + 1)
+    print(nomes().join(", "))
+}
+```
+
+O primeiro `return` decide o tipo, e os outros têm que combinar com ele. Tem dois casos em que a Jabu não tem como adivinhar e pede pra você escrever:
+
+- quando o `return` é `none`, `[]` ou `{}`, porque não dá pra saber o que vai dentro: escreva `: str?`, `: [str]` ou `: {str: int}`;
+- quando a função só chama ela mesma, sem nenhum `return` com valor antes.
+
+Nos parâmetros o tipo continua obrigatório: é ele que deixa o editor e os erros te ajudarem.
 
 ## Uma função que chama ela mesma
 
 ```jabu
-fn fatorial(n: int): int {
+fn fatorial(n: int) {
     if n <= 1 {
         return 1
     }

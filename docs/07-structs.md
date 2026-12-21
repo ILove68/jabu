@@ -50,6 +50,30 @@ fn main() {
 }
 ```
 
+Quando a Jabu já sabe que ali vai uma `Opcoes`, como no parâmetro de uma função, dá pra deixar o nome de fora:
+
+```jabu
+struct Opcoes {
+    token: str
+    intents: [str] = ["Guilds"]
+    ativo: bool = true
+}
+
+fn conectar(opcoes: Opcoes) {
+    print("{opcoes.token}: {opcoes.intents.join(", ")}")
+}
+
+fn main() {
+    conectar({ token: "abc" })
+    conectar({
+        token: "abc",
+        intents: ["GuildMessages", "MessageContent"],
+    })
+}
+```
+
+Isso vale em parâmetro, em `let x: Opcoes = { ... }`, no `return` e em campo de outra struct. Continua tudo checado: campo com nome errado ou tipo errado dá erro. Fora desses lugares, `{ ... }` é um mapa, como sempre foi.
+
 É o jeito de fazer uma função que recebe configurações: cada campo tem o seu tipo, então dá pra juntar texto, lista e `bool` na mesma struct, e quem usa só passa o que quer mudar. Se errar o nome de um campo, a Jabu avisa e já sugere o certo.
 
 O valor padrão é calculado de novo toda vez que a struct é criada, então uma lista padrão nunca é dividida entre duas structs.
