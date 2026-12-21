@@ -14,6 +14,7 @@
 #include "codegen.h"
 #include "lexer.h"
 #include "module.h"
+#include "json.h"
 #include "package.h"
 #include "system.h"
 #include "parser.h"
@@ -187,6 +188,52 @@ static int update(void) {
     return 0;
 }
 
+static int parse_version(const char *text, int parts[3]) {
+    if (text[0] == 'v') text++;
+    return sscanf(text, "%d.%d.%d", &parts[0], &parts[1], &parts[2]) == 3;
+}
+
+/* Asks GitHub for the latest release, for at most 3 seconds. Says nothing when offline. */
+static void check_new_version(void) {
+    int current[3];
+    if (!parse_version(JABU_VERSION, current)) return;
+    const char *home = home_folder();
+    char curl[600];
+    if (home == NULL || !find_tool("curl", curl, sizeof(curl))) return;
+
+    char folder[1024];
+    char file[1100];
+    snprintf(folder, sizeof(folder), "%s" DIR_SEPARATOR ".jabu", home);
+    if (!make_folders(folder)) return;
+    snprintf(file, sizeof(file), "%s" DIR_SEPARATOR "latest-release.json", folder);
+
+    char *const args[] = { curl, "-fsL", "--max-time", "3", "-H", "User-Agent: jabu", "-o", file,
+                           "https://api.github.com/repos/jabulang/jabu/releases/latest", NULL };
+    if (run_process(args) != 0) {
+        remove(file);
+        return;
+    }
+    char *text = read_file(file);
+    remove(file);
+    if (text == NULL) return;
+    char error[100];
+    Json *release = json_parse(text, error, sizeof(error));
+    free(text);
+    const char *tag = json_string(release, "tag_name");
+    int latest[3];
+    if (tag != NULL && parse_version(tag, latest)) {
+        int newer = latest[0] != current[0] ? latest[0] > current[0]
+                  : latest[1] != current[1] ? latest[1] > current[1]
+                  : latest[2] > current[2];
+        if (newer) {
+            printf("\nA new version is out: %d.%d.%d\nUpdate with: jabu update\n", latest[0], latest[1], latest[2]);
+        } else {
+            printf("You have the latest version\n");
+        }
+    }
+    json_free(release);
+}
+
 static void usage(void) {
     fprintf(stderr,
         "usage: jabu <command> [file]\n"
@@ -215,6 +262,8 @@ int main(int argc, char **argv) {
 
     if (argc == 2 && (strcmp(argv[1], "version") == 0 || strcmp(argv[1], "--version") == 0)) {
         printf("jabu %s\n", JABU_VERSION);
+        fflush(stdout);
+        check_new_version();
         return 0;
     }
 

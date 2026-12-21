@@ -235,6 +235,17 @@ int own_folder(char *out, size_t size) {
     return 1;
 }
 
+int find_tool(const char *name, char *out, size_t size) {
+#ifdef _WIN32
+    const char *root = getenv("SystemRoot");
+    if (root != NULL) {
+        snprintf(out, size, "%s\\System32\\%s.exe", root, name);
+        if (file_exists(out)) return 1;
+    }
+#endif
+    return find_in_path(name, out, size);
+}
+
 const char *home_folder(void) {
 #ifdef _WIN32
     const char *home = getenv("USERPROFILE");

@@ -31,6 +31,10 @@ void list_folder(const char *path, void (*each)(const char *name, void *data), v
 
 int find_in_path(const char *name, char *out, size_t size);
 
+/* A tool like curl or tar. On Windows, the one that comes with Windows first: the ones from
+   Git for Windows read "C:\..." as a remote address. Returns 0 if it was not found. */
+int find_tool(const char *name, char *out, size_t size);
+
 /* The folder of the running jabu executable. */
 int own_folder(char *out, size_t size);
 

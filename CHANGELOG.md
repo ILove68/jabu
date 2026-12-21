@@ -3,6 +3,12 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org). Before 1.0, any version may change the language.
 
+## [0.7.1] - 2026-12-21
+
+### Added
+
+- `jabu version` says when a newer version is out, and how to update. Without internet it only shows the version.
+
 ## [0.7.0] - 2026-12-21
 
 ### Added
@@ -117,6 +123,7 @@ First public version.
 
 - Texts created while the program runs are only freed when it ends.
 
+[0.7.1]: https://github.com/jabulang/jabu/releases/tag/v0.7.1
 [0.7.0]: https://github.com/jabulang/jabu/releases/tag/v0.7.0
 [0.6.0]: https://github.com/jabulang/jabu/releases/tag/v0.6.0
 [0.5.1]: https://github.com/jabulang/jabu/releases/tag/v0.5.1

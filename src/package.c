@@ -52,17 +52,8 @@ static void join(char *out, size_t size, const char *a, const char *b) {
     snprintf(out, size, "%s%s%s", a, slash ? "" : DIR_SEPARATOR, b);
 }
 
-/* On Windows, use the curl and tar that come with Windows: the ones from Git for Windows
-   read "C:\..." as a remote address. */
 static void tool(const char *name, char *out, size_t size) {
-#ifdef _WIN32
-    const char *root = getenv("SystemRoot");
-    if (root != NULL) {
-        snprintf(out, size, "%s\\System32\\%s.exe", root, name);
-        if (file_exists(out)) return;
-    }
-#endif
-    snprintf(out, size, "%s", name);
+    if (!find_tool(name, out, size)) snprintf(out, size, "%s", name);
 }
 
 static int download(const char *url, const char *destination, int progress) {
