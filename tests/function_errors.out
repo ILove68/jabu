@@ -1,0 +1,5 @@
+tests/function_errors.jabu:6: error: expected fn(str): int but got fn(int): int
+tests/function_errors.jabu:8: error: 'n' is int, not a function
+tests/function_errors.jabu:10: error: expected int but got str
+tests/function_errors.jabu:11: error: this function expects 1 value but got 2
+tests/function_errors.jabu:12: error: 'print' can only be called, not used as a value

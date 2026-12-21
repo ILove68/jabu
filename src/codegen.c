@@ -10,7 +10,8 @@ typedef enum {
     TYPE_STR,
     TYPE_EMPTY_LIST,
     TYPE_STRUCT = 100,
-    TYPE_LIST = 10000
+    TYPE_LIST = 10000,
+    TYPE_FN = 20000
 } BaseType;
 
 typedef int Type;
@@ -51,7 +52,46 @@ static int is_struct(Type type) {
 }
 
 static int is_list(Type type) {
-    return type >= TYPE_LIST;
+    return type >= TYPE_LIST && type < TYPE_FN;
+}
+
+/* Function types, like fn(int, str): bool. In C they are pointers to functions. */
+#define MAX_FN_TYPES 256
+#define MAX_FN_PARAMS 16
+
+typedef struct {
+    Type params[MAX_FN_PARAMS];
+    int param_count;
+    Type result;
+} FnType;
+
+static FnType fn_types[MAX_FN_TYPES];
+static int fn_type_count = 0;
+
+static int is_fn(Type type) {
+    return type >= TYPE_FN && type - TYPE_FN < fn_type_count;
+}
+
+static const FnType *fn_of(Type type) {
+    return &fn_types[type - TYPE_FN];
+}
+
+static Type fn_type_of(const Type *params, int count, Type result) {
+    for (int i = 0; i < fn_type_count; i++) {
+        const FnType *known = &fn_types[i];
+        if (known->param_count != count || known->result != result) continue;
+        int same = 1;
+        for (int p = 0; p < count; p++) {
+            if (known->params[p] != params[p]) same = 0;
+        }
+        if (same) return TYPE_FN + i;
+    }
+    if (fn_type_count == MAX_FN_TYPES || count > MAX_FN_PARAMS) return TYPE_ERROR;
+    FnType *type = &fn_types[fn_type_count];
+    for (int p = 0; p < count; p++) type->params[p] = params[p];
+    type->param_count = count;
+    type->result = result;
+    return TYPE_FN + fn_type_count++;
 }
 
 static Type elem_of(Type type) {
@@ -111,7 +151,26 @@ static const char *c_name(Token token, int slot) {
     return c_name_buffer[slot];
 }
 
+static const char *type_name(Type type);
+
+static const char *fn_type_name(Type type) {
+    const FnType *fn = fn_of(type);
+    char text[256];
+    size_t length = (size_t)snprintf(text, sizeof(text), "fn(");
+    for (int i = 0; i < fn->param_count && length < sizeof(text); i++) {
+        length += (size_t)snprintf(text + length, sizeof(text) - length, "%s%s", i > 0 ? ", " : "", type_name(fn->params[i]));
+    }
+    if (length < sizeof(text)) length += (size_t)snprintf(text + length, sizeof(text) - length, ")");
+    if (fn->result != TYPE_VOID && length < sizeof(text)) {
+        snprintf(text + length, sizeof(text) - length, ": %s", type_name(fn->result));
+    }
+    char *buffer = next_type_buffer();
+    snprintf(buffer, sizeof(type_buffer[0]), "%.120s", text);
+    return buffer;
+}
+
 static const char *type_name(Type type) {
+    if (is_fn(type)) return fn_type_name(type);
     if (is_struct(type)) return struct_text(type, "");
     if (is_list(type)) {
         const char *inner = type_name(elem_of(type));
@@ -137,6 +196,11 @@ static const char *list_name(Type type, const char *prefix) {
 }
 
 static const char *c_type(Type type) {
+    if (is_fn(type)) {
+        char *buffer = next_type_buffer();
+        snprintf(buffer, sizeof(type_buffer[0]), "fn%d", type - TYPE_FN);
+        return buffer;
+    }
     if (is_struct(type)) return struct_text(type, "s_");
     if (is_list(type)) return list_name(type, "");
     switch (type) {
@@ -188,7 +252,71 @@ static const char *text(Token token, int slot) {
     return name_buffer[slot];
 }
 
+static Token trimmed(const char *start, const char *end, int line) {
+    while (start < end && (*start == ' ' || *start == '\t')) start++;
+    while (end > start && (end[-1] == ' ' || end[-1] == '\t')) end--;
+    Token token = { TOKEN_IDENT, start, (int)(end - start), line };
+    return token;
+}
+
+static Type type_from_token(Gen *gen, Token token);
+
+/* fn(int, [str]): bool */
+static Type fn_type_from_token(Gen *gen, Token token) {
+    const char *p = token.start + 2;
+    const char *end = token.start + token.length;
+    while (p < end && *p == ' ') p++;
+    if (p >= end || *p != '(') {
+        error(gen, token.line, "unknown type '%s'%s", text(token, 0), "");
+        return TYPE_ERROR;
+    }
+    p++;
+
+    Type params[MAX_FN_PARAMS];
+    int count = 0;
+    int depth = 0;
+    int ok = 1;
+    const char *piece = p;
+    for (; p < end; p++) {
+        if (*p == '(' || *p == '[') {
+            depth++;
+        } else if (*p == ')' || *p == ']') {
+            if (depth == 0) break;
+            depth--;
+        } else if (*p == ',' && depth == 0) {
+            if (count == MAX_FN_PARAMS) break;
+            params[count] = type_from_token(gen, trimmed(piece, p, token.line));
+            if (params[count++] == TYPE_ERROR) ok = 0;
+            piece = p + 1;
+        }
+    }
+    Token last = trimmed(piece, p, token.line);
+    if (last.length > 0 && count < MAX_FN_PARAMS) {
+        params[count] = type_from_token(gen, last);
+        if (params[count++] == TYPE_ERROR) ok = 0;
+    }
+    if (p >= end) {
+        error(gen, token.line, "unknown type '%s'%s", text(token, 0), "");
+        return TYPE_ERROR;
+    }
+
+    Type result = TYPE_VOID;
+    const char *after = p + 1;
+    while (after < end && *after == ' ') after++;
+    if (after < end && *after == ':') {
+        result = type_from_token(gen, trimmed(after + 1, end, token.line));
+        if (result == TYPE_ERROR) ok = 0;
+    }
+    if (!ok) return TYPE_ERROR;
+    Type type = fn_type_of(params, count, result);
+    if (type == TYPE_ERROR) error(gen, token.line, "too many kinds of functions in one program%s%s", "", "");
+    return type;
+}
+
 static Type type_from_token(Gen *gen, Token token) {
+    if (token.length >= 3 && memcmp(token.start, "fn", 2) == 0 && (token.start[2] == '(' || token.start[2] == ' ')) {
+        return fn_type_from_token(gen, token);
+    }
     if (token.length > 0 && token.start[0] == '[') {
         const char *start = token.start + 1;
         const char *end = token.start + token.length - 1;
@@ -225,6 +353,22 @@ static const FnDecl *find_fn(Gen *gen, Token name) {
         if (same_name(gen->program->fns[i].name, name)) return &gen->program->fns[i];
     }
     return NULL;
+}
+
+/* The type of a function used as a value: fn dobro(x: int): int is fn(int): int. */
+static Type type_of_fn(Gen *gen, const FnDecl *fn) {
+    Type params[MAX_FN_PARAMS];
+    if (fn->param_count > MAX_FN_PARAMS) {
+        error(gen, fn->name.line, "'%s' has too many parameters to be used as a value%s", text(fn->name, 0), "");
+        return TYPE_ERROR;
+    }
+    for (int i = 0; i < fn->param_count; i++) {
+        params[i] = type_from_token(gen, fn->params[i].type);
+        if (params[i] == TYPE_ERROR) return TYPE_ERROR;
+    }
+    Type result = fn->has_return_type ? type_from_token(gen, fn->return_type) : TYPE_VOID;
+    if (result == TYPE_ERROR) return TYPE_ERROR;
+    return fn_type_of(params, fn->param_count, result);
 }
 
 static void declare(Gen *gen, Token name, Type type, int is_var) {
@@ -444,15 +588,55 @@ static Type check_method(Gen *gen, const Expr *expr) {
     return TYPE_STR;
 }
 
+/* Calling a value of a function type, like f(2) with f: fn(int): int. */
+static Type check_value_call(Gen *gen, const Expr *expr, Type type) {
+    int line = expr->token.line;
+    const FnType *fn = fn_of(type);
+    if (fn->param_count != expr->arg_count) {
+        char detail[64];
+        snprintf(detail, sizeof(detail), "%d value%s but got %d", fn->param_count, fn->param_count == 1 ? "" : "s",
+                 expr->arg_count);
+        error(gen, line, "this function expects %s%s", detail, "");
+        return TYPE_ERROR;
+    }
+    for (int i = 0; i < expr->arg_count; i++) {
+        expect_type(gen, line, fn->params[i], check_expr(gen, expr->args[i]));
+    }
+    return fn->result;
+}
+
+/* p.handler(x): a struct field that holds a function. Returns its type, or TYPE_ERROR. */
+static Type field_fn_type(Gen *gen, const Expr *callee) {
+    if (callee->kind != EXPR_FIELD) return TYPE_ERROR;
+    Type object = check_expr(gen, callee->left);
+    if (!is_struct(object)) return TYPE_ERROR;
+    const Param *field = find_field(struct_of(object), callee->token);
+    if (field == NULL) return TYPE_ERROR;
+    Type type = type_from_token(gen, field->type);
+    return is_fn(type) ? type : TYPE_ERROR;
+}
+
 static Type check_call(Gen *gen, const Expr *expr) {
     int line = expr->token.line;
     Token name = expr->left->token;
 
     if (expr->left->kind == EXPR_FIELD) {
+        Type type = field_fn_type(gen, expr->left);
+        if (type != TYPE_ERROR) return check_value_call(gen, expr, type);
         return check_method(gen, expr);
     }
     if (expr->left->kind != EXPR_NAME) {
-        error(gen, line, "only functions can be called%s%s", "", "");
+        Type type = check_expr(gen, expr->left);
+        if (type == TYPE_ERROR) return TYPE_ERROR;
+        if (is_fn(type)) return check_value_call(gen, expr, type);
+        error(gen, line, "%s can't be called like a function%s", type_name(type), "");
+        return TYPE_ERROR;
+    }
+
+    Local *local = find_local(gen, name);
+    if (local != NULL) {
+        if (is_fn(local->type)) return check_value_call(gen, expr, local->type);
+        error(gen, line, "'%s' is %s, not a function", text(name, 0), type_name(local->type));
         return TYPE_ERROR;
     }
 
@@ -527,11 +711,15 @@ static Type check_expr(Gen *gen, const Expr *expr) {
 
         case EXPR_NAME: {
             Local *local = find_local(gen, expr->token);
-            if (local == NULL) {
-                error(gen, line, "unknown name '%s'%s", text(expr->token, 0), "");
+            if (local != NULL) return local->type;
+            const FnDecl *fn = find_fn(gen, expr->token);
+            if (fn != NULL) return type_of_fn(gen, fn);
+            if (token_is(expr->token, "print") || token_is(expr->token, "input")) {
+                error(gen, line, "'%s' can only be called, not used as a value%s", text(expr->token, 0), "");
                 return TYPE_ERROR;
             }
-            return local->type;
+            error(gen, line, "unknown name '%s'%s", text(expr->token, 0), "");
+            return TYPE_ERROR;
         }
 
         case EXPR_UNARY: {
@@ -740,6 +928,9 @@ static void emit_to_text(Gen *gen, const Expr *expr, Type type) {
     } else if (type == TYPE_EMPTY_LIST) {
         fprintf(gen->out, "\"[]\"");
         return;
+    } else if (is_fn(type)) {
+        fprintf(gen->out, "\"<%s>\"", type_name(type));
+        return;
     } else {
         emit_expr(gen, expr);
         return;
@@ -748,9 +939,34 @@ static void emit_to_text(Gen *gen, const Expr *expr, Type type) {
     fprintf(gen->out, ")");
 }
 
+static void emit_value(Gen *gen, const Expr *expr, Type wanted);
+
+static void emit_value_call(Gen *gen, const Expr *expr, Type type) {
+    const FnType *fn = fn_of(type);
+    fprintf(gen->out, "(");
+    emit_expr(gen, expr->left);
+    fprintf(gen->out, ")(");
+    for (int i = 0; i < expr->arg_count; i++) {
+        if (i > 0) fprintf(gen->out, ", ");
+        emit_value(gen, expr->args[i], i < fn->param_count ? fn->params[i] : TYPE_ERROR);
+    }
+    fprintf(gen->out, ")");
+}
+
 static void emit_call(Gen *gen, const Expr *expr) {
     if (gen->had_error) return;
     Token name = expr->left->token;
+
+    if (expr->left->kind == EXPR_FIELD) {
+        Type type = field_fn_type(gen, expr->left);
+        if (type != TYPE_ERROR) {
+            emit_value_call(gen, expr, type);
+            return;
+        }
+    } else if (expr->left->kind != EXPR_NAME || find_local(gen, name) != NULL) {
+        emit_value_call(gen, expr, check_expr(gen, expr->left));
+        return;
+    }
 
     if (expr->left->kind == EXPR_FIELD && is_list(check_expr(gen, expr->left->left))) {
         const Expr *list = expr->left->left;
@@ -813,6 +1029,66 @@ static void emit_call(Gen *gen, const Expr *expr) {
     fprintf(gen->out, ")");
 }
 
+/* Writes Jabu text as a C string literal. The parser already checked the escapes. */
+static void emit_c_text(FILE *out, const char *p, const char *end) {
+    fputc('"', out);
+    for (; p < end; p++) {
+        char c = *p;
+        if (c == '\n') {
+            fputs("\\n", out);
+        } else if (c == '\r') {
+            fputs("\\r", out);
+        } else if (c == '\t') {
+            fputs("\\t", out);
+        } else if (c == '?') {
+            fputs("\\?", out); /* so "??=" is never read as a C trigraph */
+        } else if (c != '\\') {
+            fputc(c, out);
+        } else {
+            c = *++p;
+            switch (c) {
+                case 'n': fputs("\\n", out); break;
+                case 't': fputs("\\t", out); break;
+                case 'r': fputs("\\r", out); break;
+                case '\\': fputs("\\\\", out); break;
+                case '"': fputs("\\\"", out); break;
+                case '{': fputc('{', out); break;
+                case '}': fputc('}', out); break;
+                case 'e': fputs("\\033", out); break;
+                case 'u': {
+                    unsigned long code = strtoul(p + 2, NULL, 16);
+                    unsigned char bytes[4];
+                    int count;
+                    if (code < 0x80) {
+                        bytes[0] = (unsigned char)code;
+                        count = 1;
+                    } else if (code < 0x800) {
+                        bytes[0] = (unsigned char)(0xC0 | (code >> 6));
+                        bytes[1] = (unsigned char)(0x80 | (code & 0x3F));
+                        count = 2;
+                    } else if (code < 0x10000) {
+                        bytes[0] = (unsigned char)(0xE0 | (code >> 12));
+                        bytes[1] = (unsigned char)(0x80 | ((code >> 6) & 0x3F));
+                        bytes[2] = (unsigned char)(0x80 | (code & 0x3F));
+                        count = 3;
+                    } else {
+                        bytes[0] = (unsigned char)(0xF0 | (code >> 18));
+                        bytes[1] = (unsigned char)(0x80 | ((code >> 12) & 0x3F));
+                        bytes[2] = (unsigned char)(0x80 | ((code >> 6) & 0x3F));
+                        bytes[3] = (unsigned char)(0x80 | (code & 0x3F));
+                        count = 4;
+                    }
+                    for (int i = 0; i < count; i++) fprintf(out, "\\%03o", bytes[i]);
+                    while (p < end && *p != '}') p++;
+                    break;
+                }
+                default: fputc(c, out); break;
+            }
+        }
+    }
+    fputc('"', out);
+}
+
 static void emit_expr(Gen *gen, const Expr *expr) {
     if (gen->had_error) return;
     switch (expr->kind) {
@@ -821,9 +1097,9 @@ static void emit_expr(Gen *gen, const Expr *expr) {
             break;
         case EXPR_STRING:
             if (expr->is_piece) {
-                fprintf(gen->out, "\"%.*s\"", expr->token.length, expr->token.start);
+                emit_c_text(gen->out, expr->token.start, expr->token.start + expr->token.length);
             } else {
-                fprintf(gen->out, "%.*s", expr->token.length, expr->token.start);
+                emit_c_text(gen->out, expr->token.start + 1, expr->token.start + expr->token.length - 1);
             }
             break;
         case EXPR_BOOL:
@@ -889,7 +1165,11 @@ static void emit_expr(Gen *gen, const Expr *expr) {
             fprintf(gen->out, ")");
             break;
         case EXPR_NAME:
-            fprintf(gen->out, "v_%s", text(expr->token, 0));
+            if (find_local(gen, expr->token) == NULL && find_fn(gen, expr->token) != NULL) {
+                fprintf(gen->out, "f_%s", c_name(expr->token, 0));
+            } else {
+                fprintf(gen->out, "v_%s", text(expr->token, 0));
+            }
             break;
         case EXPR_UNARY:
             fprintf(gen->out, expr->token.kind == TOKEN_MINUS ? "jabu_neg(" : "(!");
@@ -1339,6 +1619,8 @@ static void write_text_of(Gen *gen, Type type, const char *value) {
         fprintf(gen->out, "jabu_bool_str(%s)", value);
     } else if (type == TYPE_STR) {
         fprintf(gen->out, "jabu_concat_n(3, \"\\\"\", %s, \"\\\"\")", value);
+    } else if (is_fn(type)) {
+        fprintf(gen->out, "\"<%s>\"", type_name(type));
     } else {
         fprintf(gen->out, "%s(%s)", text_func(type), value);
     }
@@ -1547,6 +1829,7 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
     }
 
     list_type_count = 0;
+    fn_type_count = 0;
     if (!check_structs(&gen)) return 0;
 
 #ifdef _WIN32
@@ -1576,6 +1859,15 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
     for (int i = 0; i < list_type_count; i++) {
         const char *name = c_type(TYPE_LIST + i);
         fprintf(out, "typedef struct %s %s;\n", name, name);
+    }
+    for (int i = 0; i < fn_type_count; i++) {
+        const FnType *fn = &fn_types[i];
+        fprintf(out, "typedef %s (*fn%d)(", c_type(fn->result), i);
+        if (fn->param_count == 0) fprintf(out, "void");
+        for (int p = 0; p < fn->param_count; p++) {
+            fprintf(out, "%s%s", p > 0 ? ", " : "", c_type(fn->params[p]));
+        }
+        fprintf(out, ");\n");
     }
     fprintf(out, "\n");
 

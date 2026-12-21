@@ -1,0 +1,13 @@
+fn double(x: int): int {
+    return x * 2
+}
+
+fn main() {
+    let f: fn(str): int = double
+    let n = 3
+    n(2)
+    let g = double
+    g("a")
+    g(1, 2)
+    let p = print
+}

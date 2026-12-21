@@ -122,12 +122,70 @@ static Expr *parse_inner(Parser *parser, Token literal, const char *start, const
     return expr;
 }
 
+/* Moves past an escape at p, including the braces of \u{...}. */
+static const char *skip_escape(const char *p, const char *end) {
+    if (p + 2 < end && p[1] == 'u' && p[2] == '{') {
+        p += 3;
+        while (p < end && *p != '}') p++;
+        return p < end ? p + 1 : end;
+    }
+    return p + 2 <= end ? p + 2 : end;
+}
+
+/* The escapes text can have: \n \t \r \\ \" \{ \} \e (for terminal colors) and \u{1F600}. */
+static int check_escapes(Parser *parser, Token literal, const char *p, const char *end) {
+    int depth = 0;
+    for (; p < end; p++) {
+        if (*p == '{') depth++;
+        if (*p == '}' && depth > 0) depth--;
+        if (*p != '\\' || depth > 0) continue;
+        p++;
+        if (p >= end) break;
+        if (strchr("ntr\\\"{}e", *p) != NULL) continue;
+        if (*p == 'u' && p + 1 < end && p[1] == '{') {
+            const char *close = p + 2;
+            unsigned long code = 0;
+            int digits = 0;
+            while (close < end && isxdigit((unsigned char)*close) && digits < 7) {
+                code = code * 16 + (unsigned long)(isdigit((unsigned char)*close) ? *close - '0' : (tolower((unsigned char)*close) - 'a' + 10));
+                close++;
+                digits++;
+            }
+            if (close < end && *close == '}' && digits > 0 && code <= 0x10FFFF && (code < 0xD800 || code > 0xDFFF)) {
+                p = close;
+                continue;
+            }
+            error_at(parser, literal, "bad \\u{...} in text: use 1 to 6 hex digits, like \\u{1F600}");
+            return 0;
+        }
+        char message[80];
+        snprintf(message, sizeof(message), "unknown escape '\\%c' in text (write '\\\\' for a backslash)", *p);
+        error_at(parser, literal, message);
+        return 0;
+    }
+    return 1;
+}
+
 static Expr *parse_string(Parser *parser) {
     Token literal = parser->previous;
     const char *p = literal.start + 1;
     const char *end = literal.start + literal.length - 1;
 
-    if (memchr(p, '{', (size_t)(end - p)) == NULL) {
+    if (!check_escapes(parser, literal, p, end)) {
+        return new_expr(parser, EXPR_STRING, literal);
+    }
+
+    /* Only an unescaped '{' starts a value inside the text. */
+    int has_value = 0;
+    for (const char *q = p; q < end;) {
+        if (*q == '\\') {
+            q = skip_escape(q, end);
+            continue;
+        }
+        if (*q == '{') has_value = 1;
+        q++;
+    }
+    if (!has_value) {
         return new_expr(parser, EXPR_STRING, literal);
     }
 
@@ -136,6 +194,10 @@ static Expr *parse_string(Parser *parser) {
     const char *piece = p;
 
     while (p < end) {
+        if (*p == '\\') {
+            p = skip_escape(p, end);
+            continue;
+        }
         if (*p != '{') {
             p++;
             continue;
@@ -146,7 +208,10 @@ static Expr *parse_string(Parser *parser) {
         while (close < end && (*close != '}' || depth > 0)) {
             if (*close == '"') {
                 close++;
-                while (close < end && *close != '"') close++;
+                while (close < end && *close != '"') {
+                    if (*close == '\\') close++;
+                    close++;
+                }
             } else if (*close == '{') {
                 depth++;
             } else if (*close == '}') {
@@ -336,6 +401,21 @@ static Expr *parse_expr(Parser *parser) {
 static Stmt *parse_stmt(Parser *parser);
 
 static Token parse_type(Parser *parser) {
+    if (match(parser, TOKEN_FN)) {
+        /* fn(int, str): bool */
+        Token start = parser->previous;
+        expect(parser, TOKEN_LPAREN, "expected '(' after 'fn' in a type");
+        if (!check(parser, TOKEN_RPAREN)) {
+            do {
+                parse_type(parser);
+            } while (match(parser, TOKEN_COMMA));
+        }
+        expect(parser, TOKEN_RPAREN, "expected ')' after the parameter types");
+        if (match(parser, TOKEN_COLON)) parse_type(parser);
+        Token end = parser->previous;
+        Token type = { TOKEN_IDENT, start.start, (int)(end.start + end.length - start.start), start.line };
+        return type;
+    }
     if (match(parser, TOKEN_LBRACKET)) {
         Token open = parser->previous;
         parse_type(parser);

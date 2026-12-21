@@ -1,0 +1,2 @@
+tests/escape_errors.jabu:2: error: unknown escape '\p' in text (write '\\' for a backslash) near '"C:\pasta"'
+tests/escape_errors.jabu:3: error: bad \u{...} in text: use 1 to 6 hex digits, like \u{1F600} near '"\u{110000}"'

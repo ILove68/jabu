@@ -1,0 +1,33 @@
+pub struct Route {
+    path: str
+    handler: fn(str): str
+}
+
+pub fn route(path: str, handler: fn(str): str): Route {
+    return Route { path: path, handler: handler }
+}
+
+pub fn handle(routes: [Route], path: str, body: str): str {
+    for r in routes {
+        if r.path == path {
+            return r.handler(body)
+        }
+    }
+    let fallback = not_found
+    return fallback(path)
+}
+
+// A function of this module used as a value.
+pub fn default_handler(): fn(str): str {
+    return not_found
+}
+
+// A variable with the same name as a function stays a variable.
+pub fn shadow(): str {
+    let not_found = "a variable"
+    return not_found
+}
+
+fn not_found(path: str): str {
+    return "404 " + path
+}

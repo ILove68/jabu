@@ -1,0 +1,12 @@
+fn main() {
+    let name = "Ana"
+    print("linha 1\nlinha 2")
+    print("aspas: \"oi\", chave: \{name\}, barra: \\")
+    print("\e[32mverde\e[0m e normal")
+    print("emoji: \u{1F600} e \u{e9}")
+    print("{name} disse \"{name.upper()}\"")
+    print("tab:\tfim??=")
+    print("varias
+linhas")
+    print("dentro: {"a\"b"}".length)
+}

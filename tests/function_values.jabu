@@ -1,0 +1,48 @@
+import "modules/router"
+import "modules/text_utils"
+
+fn hello(body: str): str {
+    return "hello " + body
+}
+
+fn double(x: int): int {
+    return x * 2
+}
+
+fn triple(x: int): int {
+    return x * 3
+}
+
+fn apply(f: fn(int): int, value: int): int {
+    return f(value)
+}
+
+fn pick(big: bool): fn(int): int {
+    if big {
+        return triple
+    }
+    return double
+}
+
+fn main() {
+    print(apply(double, 5))
+    var f = double
+    f = triple
+    print(f(10))
+    print(pick(false)(4))
+
+    let all: [fn(int): int] = [double, triple]
+    for g in all {
+        print(g(7))
+    }
+
+    let routes = [router.route("/hi", hello), router.route("/up", text_utils.shout)]
+    print(router.handle(routes, "/hi", "Ana"))
+    print(router.handle(routes, "/up", "ana"))
+    print(router.handle(routes, "/nope", ""))
+    let fallback = router.default_handler()
+    print(fallback("/x"))
+    print(router.shadow())
+    print(routes[0])
+    print("escapes: \"\{ok\}\" \\ \u{e9}")
+}

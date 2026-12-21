@@ -267,26 +267,61 @@ static Token rename_type_name(const Module *module, Token name) {
     return make_token(modules[target].prefix, after, length, name.line);
 }
 
-static Token rename_type(const Module *module, Token type) {
-    const char *start = type.start;
-    const char *end = type.start + type.length;
-    while (start < end && is_space(*start)) start++;
-    while (end > start && is_space(end[-1])) end--;
+static int is_name_char(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
 
-    if (start < end && *start == '[') {
-        Token inner = { TOKEN_IDENT, start + 1, (int)(end - start - 2), type.line };
-        Token renamed = rename_type(module, inner);
-        if (renamed.start == inner.start && renamed.length == inner.length) return type;
-        char *text = arena_alloc(arena, (size_t)renamed.length + 3);
-        text[0] = '[';
-        memcpy(text + 1, renamed.start, (size_t)renamed.length);
-        text[renamed.length + 1] = ']';
-        text[renamed.length + 2] = '\0';
-        Token list = { TOKEN_IDENT, text, renamed.length + 2, type.line };
-        return list;
+/* Renames every name inside a type: [Point], fn(math.Point, int): str. */
+static Token rename_type(const Module *module, Token type) {
+    char text[1024];
+    size_t length = 0;
+    int changed = 0;
+    const char *p = type.start;
+    const char *end = type.start + type.length;
+
+    while (p < end && length + 1 < sizeof(text)) {
+        if (!is_name_char(*p) || (*p >= '0' && *p <= '9')) {
+            text[length++] = *p++;
+            continue;
+        }
+        const char *start = p;
+        while (p < end && is_name_char(*p)) p++;
+        const char *after = p;
+        while (after < end && is_space(*after)) after++;
+        if (after < end && *after == '.') {
+            after++;
+            while (after < end && is_space(*after)) after++;
+            if (after < end && is_name_char(*after)) {
+                while (after < end && is_name_char(*after)) after++;
+                p = after;
+            }
+        }
+        Token name = { TOKEN_IDENT, start, (int)(p - start), type.line };
+        int keyword = same(name, "fn", 2) || same(name, "int", 3) || same(name, "bool", 4) || same(name, "str", 3);
+        Token renamed = keyword ? name : rename_type_name(module, name);
+        if (renamed.start != name.start || renamed.length != name.length) changed = 1;
+        if (length + (size_t)renamed.length >= sizeof(text)) break;
+        memcpy(text + length, renamed.start, (size_t)renamed.length);
+        length += (size_t)renamed.length;
     }
-    Token name = { TOKEN_IDENT, start, (int)(end - start), type.line };
-    return rename_type_name(module, name);
+    if (!changed) return type;
+    return make_token("", text, (int)length, type.line);
+}
+
+/* The variables visible at this point, so a variable with the name of a function stays a variable. */
+#define MAX_SCOPE 1024
+static Token scope[MAX_SCOPE];
+static int scope_count = 0;
+
+static void declare(Token name) {
+    if (scope_count < MAX_SCOPE) scope[scope_count++] = name;
+}
+
+static int is_variable(Token name) {
+    for (int i = scope_count - 1; i >= 0; i--) {
+        if (same(scope[i], name.start, name.length)) return 1;
+    }
+    return 0;
 }
 
 static void rename_expr(const Module *module, Expr *expr);
@@ -297,29 +332,33 @@ static void rename_exprs(const Module *module, Expr **exprs, int count) {
 
 static void rename_expr(const Module *module, Expr *expr) {
     if (expr == NULL) return;
+
+    if (expr->kind == EXPR_FIELD && expr->left->kind == EXPR_NAME && !is_variable(expr->left->token)) {
+        /* math.dobro, called or used as a value */
+        Token qualifier = expr->left->token;
+        int target = imported(module, qualifier.start, qualifier.length);
+        if (target >= 0) {
+            Token name = expr->token;
+            check_public(module, target, qualifier.start, qualifier.length, name.start, name.length, name.line);
+            expr->kind = EXPR_NAME;
+            expr->token = make_token(modules[target].prefix, name.start, name.length, name.line);
+            expr->left = NULL;
+            return;
+        }
+    }
+    if (expr->kind == EXPR_NAME) {
+        Token name = expr->token;
+        if (module->prefix[0] != '\0' && !is_variable(name) && own_fn(module, name)) {
+            expr->token = make_token(module->prefix, name.start, name.length, name.line);
+        }
+        return;
+    }
+
     rename_expr(module, expr->left);
     rename_expr(module, expr->right);
     rename_exprs(module, expr->args, expr->arg_count);
-
     if (expr->kind == EXPR_STRUCT) {
         expr->token = rename_type_name(module, expr->token);
-    } else if (expr->kind == EXPR_CALL && expr->left->kind == EXPR_NAME) {
-        Token name = expr->left->token;
-        if (module->prefix[0] != '\0' && own_fn(module, name)) {
-            expr->left->token = make_token(module->prefix, name.start, name.length, name.line);
-        }
-    } else if (expr->kind == EXPR_CALL && expr->left->kind == EXPR_FIELD && expr->left->left->kind == EXPR_NAME) {
-        /* math.dobro(2) calls dobro from the module math */
-        Token qualifier = expr->left->left->token;
-        int target = imported(module, qualifier.start, qualifier.length);
-        if (target >= 0) {
-            Token name = expr->left->token;
-            check_public(module, target, qualifier.start, qualifier.length, name.start, name.length, name.line);
-            Expr *callee = arena_alloc(arena, sizeof(Expr));
-            callee->kind = EXPR_NAME;
-            callee->token = make_token(modules[target].prefix, name.start, name.length, name.line);
-            expr->left = callee;
-        }
     }
 }
 
@@ -332,6 +371,7 @@ static void check_not_module(const Module *module, Token name) {
 }
 
 static void rename_block(const Module *module, Block *block) {
+    int outer = scope_count;
     for (int i = 0; i < block->count; i++) {
         Stmt *stmt = block->items[i];
         if (stmt->kind == STMT_LET || stmt->kind == STMT_FOR) check_not_module(module, stmt->name);
@@ -340,18 +380,29 @@ static void rename_block(const Module *module, Block *block) {
         rename_expr(module, stmt->value);
         rename_expr(module, stmt->from);
         rename_expr(module, stmt->to);
-        rename_block(module, &stmt->body);
+        if (stmt->kind == STMT_FOR) {
+            int before = scope_count;
+            declare(stmt->name);
+            rename_block(module, &stmt->body);
+            scope_count = before;
+        } else {
+            rename_block(module, &stmt->body);
+        }
         rename_block(module, &stmt->else_body);
+        if (stmt->kind == STMT_LET) declare(stmt->name);
     }
+    scope_count = outer;
 }
 
 static void rename_module(Module *module) {
     Program *program = &module->program;
     for (int i = 0; i < program->fn_count; i++) {
         FnDecl *fn = &program->fns[i];
+        scope_count = 0;
         for (int p = 0; p < fn->param_count; p++) {
             check_not_module(module, fn->params[p].name);
             fn->params[p].type = rename_type(module, fn->params[p].type);
+            declare(fn->params[p].name);
         }
         if (fn->has_return_type) fn->return_type = rename_type(module, fn->return_type);
         rename_block(module, &fn->body);

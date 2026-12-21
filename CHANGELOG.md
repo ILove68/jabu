@@ -3,6 +3,20 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org). Before 1.0, any version may change the language.
 
+## [0.7.0] - 2026-12-21
+
+### Added
+
+- Functions as values. A function can be stored in a variable, a list or a struct field, passed to another
+  function and returned from one. Its type is written `fn(int, str): bool`, or `fn(str)` when it returns nothing.
+  Functions from other modules work too: `router.route("/hi", users.list)`.
+- Escapes in text: `\n`, `\t`, `\r`, `\\`, `\"`, `\{`, `\}`, `\e` (for terminal colors) and `\u{1F600}`.
+  An unknown escape like `\p` is now an error.
+
+### Fixed
+
+- Text written over more than one line works.
+
 ## [0.6.0] - 2026-12-21
 
 ### Added
@@ -103,6 +117,7 @@ First public version.
 
 - Texts created while the program runs are only freed when it ends.
 
+[0.7.0]: https://github.com/jabulang/jabu/releases/tag/v0.7.0
 [0.6.0]: https://github.com/jabulang/jabu/releases/tag/v0.6.0
 [0.5.1]: https://github.com/jabulang/jabu/releases/tag/v0.5.1
 [0.5.0]: https://github.com/jabulang/jabu/releases/tag/v0.5.0

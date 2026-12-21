@@ -1,0 +1,4 @@
+fn main() {
+    print("C:\pasta")
+    print("\u{110000}")
+}

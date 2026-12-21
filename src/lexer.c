@@ -140,6 +140,11 @@ static const char *string_end(const char *p, int inside) {
     int depth = 0;
     for (p++; *p != '\0'; p++) {
         if (inside && *p == '\n') return NULL;
+        if (*p == '\\') {
+            if (p[1] == '\0') return NULL;
+            p++;
+            continue;
+        }
         if (*p == '"') {
             if (depth == 0) return p;
             const char *nested = string_end(p, 1);
