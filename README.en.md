@@ -92,7 +92,8 @@ sudo make install
 ## Usage
 
 ```
-jabu run hello.jabu     # build and run
+jabu run hello.jabu     # build and run, leaving no files behind
+jabu run                # run the project (the "main" of jabu.json)
 jabu build hello.jabu   # create the executable in build/hello
 jabu check hello.jabu   # look for errors without building
 jabu c hello.jabu       # show the generated C code

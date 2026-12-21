@@ -8,6 +8,11 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <process.h>
+#define jabu_pid() _getpid()
+#else
+#include <unistd.h>
+#define jabu_pid() getpid()
 #endif
 
 #include "arena.h"
@@ -70,22 +75,88 @@ static void program_name(const char *path, char *name, size_t size) {
     name[length] = '\0';
 }
 
-static int build(const Program *program, const char *path, char *binary, size_t size) {
-    if (!make_folders("build")) {
-        fprintf(stderr, "error: could not create the build folder\n");
-        return 0;
+/* "jabu run ." or "jabu run": the "main" of the folder's jabu.json, or its main.jabu. */
+static int project_file(const char *folder, char *out, size_t size) {
+    int here = strcmp(folder, ".") == 0 || strcmp(folder, "./") == 0;
+    char manifest[1100];
+    if (here) snprintf(manifest, sizeof(manifest), "jabu.json");
+    else snprintf(manifest, sizeof(manifest), "%s" DIR_SEPARATOR "jabu.json", folder);
+
+    const char *main_name = "main.jabu";
+    Json *project = NULL;
+    char *text = read_file(manifest);
+    int has_manifest = text != NULL;
+    if (text != NULL) {
+        char problem[100];
+        project = json_parse(text, problem, sizeof(problem));
+        free(text);
+        if (project == NULL) {
+            fprintf(stderr, "error: %s is not valid JSON: %s\n", manifest, problem);
+            return 0;
+        }
+        const char *named = json_string(project, "main");
+        if (named != NULL && named[0] != '\0') main_name = named;
     }
 
+    if (here) snprintf(out, size, "%s", main_name);
+    else snprintf(out, size, "%s" DIR_SEPARATOR "%s", folder, main_name);
+    json_free(project);
+
+    if (!file_exists(out)) {
+        if (!has_manifest) {
+            fprintf(stderr, "error: no jabu.json or main.jabu in %s. Create a project with 'jabu init', or name the file: jabu run app.jabu\n",
+                    here ? "this folder" : folder);
+        } else {
+            fprintf(stderr, "error: %s was not found (it is the \"main\" in %s)\n", out, manifest);
+        }
+        return 0;
+    }
+    return 1;
+}
+
+/* The hidden folder where "jabu run" compiles: ~/.jabu/cache, or the temp folder. */
+static int cache_folder(char *out, size_t size) {
+    const char *home = home_folder();
+    if (home != NULL) {
+        snprintf(out, size, "%s" DIR_SEPARATOR ".jabu" DIR_SEPARATOR "cache", home);
+        if (make_folders(out)) return 1;
+    }
+#ifdef _WIN32
+    const char *temp = getenv("TEMP");
+#else
+    const char *temp = getenv("TMPDIR");
+    if (temp == NULL || temp[0] == '\0') temp = "/tmp";
+#endif
+    if (temp == NULL) return 0;
+    snprintf(out, size, "%s", temp);
+    return 1;
+}
+
+/* jabu build: the program goes to build/, next to the code.
+   jabu run: to the cache, with a name of its own so two programs running at once don't mix,
+   and nothing is left in the project. The C file is only a step and is always removed;
+   "jabu c app.jabu" shows it when you want to see it. */
+static int build(const Program *program, const char *path, int for_run, char *binary, size_t size) {
     char name[200];
     program_name(path, name, sizeof(name));
 
-    char c_path[256];
-    snprintf(c_path, sizeof(c_path), "build/%s.c", name);
-#ifdef _WIN32
-    snprintf(binary, size, "build\\%s" EXE_SUFFIX, name);
-#else
-    snprintf(binary, size, "build/%s" EXE_SUFFIX, name);
-#endif
+    char c_path[1300];
+    if (for_run) {
+        char folder[1024];
+        if (!cache_folder(folder, sizeof(folder))) {
+            fprintf(stderr, "error: could not create a folder to compile in\n");
+            return 0;
+        }
+        snprintf(c_path, sizeof(c_path), "%s" DIR_SEPARATOR "%s-%d.c", folder, name, (int)jabu_pid());
+        snprintf(binary, size, "%s" DIR_SEPARATOR "%s-%d" EXE_SUFFIX, folder, name, (int)jabu_pid());
+    } else {
+        if (!make_folders("build")) {
+            fprintf(stderr, "error: could not create the build folder\n");
+            return 0;
+        }
+        snprintf(c_path, sizeof(c_path), "build" DIR_SEPARATOR "%s-%d.c", name, (int)jabu_pid());
+        snprintf(binary, size, "build" DIR_SEPARATOR "%s" EXE_SUFFIX, name);
+    }
 
     FILE *out = fopen(c_path, "w");
     if (out == NULL) {
@@ -94,7 +165,10 @@ static int build(const Program *program, const char *path, char *binary, size_t 
     }
     int ok = codegen_c(program, path, out);
     fclose(out);
-    if (!ok) return 0;
+    if (!ok) {
+        remove(c_path);
+        return 0;
+    }
 
     char compiler[1024];
     if (!choose_compiler(compiler, sizeof(compiler))) {
@@ -118,7 +192,9 @@ static int build(const Program *program, const char *path, char *binary, size_t 
         compiler, "-std=c11", "-O2", "-w", "-o", binary, c_path, "-ldl", NULL
     };
 #endif
-    if (run_process(cc) != 0) {
+    int compiled = run_process(cc) == 0;
+    remove(c_path);
+    if (!compiled) {
         fprintf(stderr, "error: the C compiler failed (%s)\n", compiler);
         return 0;
     }
@@ -249,9 +325,9 @@ static void usage(void) {
         "usage: jabu <command> [file]\n"
         "\n"
         "commands:\n"
-        "  run <file>        build and run the program\n"
-        "  build <file>      build the program into build/\n"
-        "  check <file>      look for errors without building\n"
+        "  run [file]        build and run the program (no file: the project in jabu.json)\n"
+        "  build [file]      build the program into build/\n"
+        "  check [file]      look for errors without building\n"
         "  init              create jabu.json and main.jabu here\n"
         "  install [name]    install packages (all of jabu.json, or the ones named)\n"
         "  remove <name>     remove a package\n"
@@ -281,13 +357,20 @@ int main(int argc, char **argv) {
         return update();
     }
 
-    if (argc < 3) {
+    /* "jabu run" and "jabu build" without a file mean the project of this folder */
+    int no_file = argc == 2 && (strcmp(argv[1], "run") == 0 || strcmp(argv[1], "build") == 0 || strcmp(argv[1], "check") == 0);
+    if (argc < 3 && !no_file) {
         usage();
         return 1;
     }
 
     const char *command = argv[1];
-    const char *path = argv[2];
+    const char *path = no_file ? "." : argv[2];
+    char project_main[1100];
+    if (folder_exists(path)) {
+        if (!project_file(path, project_main, sizeof(project_main))) return 1;
+        path = project_main;
+    }
 
     if (strcmp(command, "run") != 0 && strcmp(command, "build") != 0 && strcmp(command, "c") != 0 &&
         strcmp(command, "ast") != 0 && strcmp(command, "tokens") != 0 && strcmp(command, "check") != 0) {
@@ -325,8 +408,9 @@ int main(int argc, char **argv) {
         } else if (strcmp(command, "c") == 0) {
             status = codegen_c(&program, path, stdout) ? 0 : 1;
         } else {
-            char binary[256];
-            if (build(&program, path, binary, sizeof(binary))) {
+            char binary[1400];
+            int for_run = strcmp(command, "run") == 0;
+            if (build(&program, path, for_run, binary, sizeof(binary))) {
                 status = 0;
                 if (strcmp(command, "build") == 0) {
                     format_time(now_seconds() - start, took, sizeof(took));
@@ -339,9 +423,10 @@ int main(int argc, char **argv) {
                     char *args[32];
                     int count = 0;
                     args[count++] = binary;
-                    for (int i = 3; i < argc && count < 31; i++) args[count++] = argv[i];
+                    for (int i = no_file ? 2 : 3; i < argc && count < 31; i++) args[count++] = argv[i];
                     args[count] = NULL;
-                    int code = run_process(args);
+                    int code = run_program(args);
+                    remove(binary);
                     return code < 0 ? 1 : code;
                 }
             }

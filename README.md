@@ -92,7 +92,8 @@ sudo make install
 ## Uso
 
 ```
-jabu run hello.jabu     # compila e roda
+jabu run hello.jabu     # compila e roda, sem deixar arquivo na pasta
+jabu run                # roda o projeto (o "main" do jabu.json)
 jabu build hello.jabu   # cria o executável em build/hello
 jabu check hello.jabu   # procura erros sem compilar
 jabu c hello.jabu       # mostra o código C gerado

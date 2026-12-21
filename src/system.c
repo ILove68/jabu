@@ -29,6 +29,7 @@
 #include <windows.h>
 #else
 #include <dirent.h>
+#include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -55,6 +56,20 @@ int run_process(char *const args[]) {
     }
     return (int)status;
 }
+
+/* Ctrl+C stops the program, and jabu waits for it to clean up after.
+   A handler is used instead of ignoring Ctrl+C, because ignoring would pass on to the program. */
+static BOOL WINAPI jabu_keep_going(DWORD signal) {
+    (void)signal;
+    return TRUE;
+}
+
+int run_program(char *const args[]) {
+    SetConsoleCtrlHandler(jabu_keep_going, TRUE);
+    int status = run_process(args);
+    SetConsoleCtrlHandler(jabu_keep_going, FALSE);
+    return status;
+}
 #else
 int run_process(char *const args[]) {
     pid_t pid = fork();
@@ -71,6 +86,43 @@ int run_process(char *const args[]) {
     int status;
     if (waitpid(pid, &status, 0) < 0) return -1;
     if (WIFEXITED(status)) return WEXITSTATUS(status);
+    return -1;
+}
+
+/* Like run_process, but Ctrl+C stops only the program: jabu waits and cleans up after it.
+   SIGINT is ignored only in jabu, after the fork, so the program still gets it. */
+int run_program(char *const args[]) {
+    fflush(stdout);
+    fflush(stderr);
+    pid_t pid = fork();
+    if (pid < 0) {
+        fprintf(stderr, "error: could not start %s\n", args[0]);
+        return -1;
+    }
+    if (pid == 0) {
+        execvp(args[0], args);
+        fprintf(stderr, "error: could not run %s\n", args[0]);
+        _exit(127);
+    }
+
+    struct sigaction ignore, old_int, old_term;
+    memset(&ignore, 0, sizeof(ignore));
+    ignore.sa_handler = SIG_IGN;
+    sigemptyset(&ignore.sa_mask);
+    sigaction(SIGINT, &ignore, &old_int);
+    sigaction(SIGTERM, &ignore, &old_term);
+
+    int status;
+    int waited;
+    do {
+        waited = waitpid(pid, &status, 0);
+    } while (waited < 0 && errno == EINTR);
+
+    sigaction(SIGINT, &old_int, NULL);
+    sigaction(SIGTERM, &old_term, NULL);
+    if (waited < 0) return -1;
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);   /* Ctrl+C gives 130, like the shell */
     return -1;
 }
 #endif

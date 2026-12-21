@@ -67,6 +67,7 @@ fn main() {
 | Comando | Pra quê |
 |---|---|
 | `jabu run app.jabu` | roda o programa |
+| `jabu run` | roda o projeto da pasta (o `main` do `jabu.json`) |
 | `jabu check app.jabu` | só procura erros, sem rodar |
 | `jabu build app.jabu` | cria o executável na pasta `build/` |
 | `jabu init` | começa um projeto novo |
@@ -75,4 +76,6 @@ fn main() {
 | `jabu update` | atualiza a Jabu |
 | `jabu version` | mostra a versão |
 
-O executável que o `jabu build` cria roda sozinho, em qualquer computador com o mesmo sistema, sem precisar da Jabu instalada.
+O `jabu run` não deixa nada na sua pasta: ele compila escondido, roda e apaga. Só o `jabu build` cria arquivo, e é o executável, que roda sozinho em qualquer computador com o mesmo sistema, sem precisar da Jabu instalada. Quer ver o C que a Jabu gera? `jabu c app.jabu`.
+
+Dentro de um projeto (uma pasta com `jabu.json`), dá pra deixar o nome do arquivo de fora: `jabu run`, `jabu run .`, `jabu build` e `jabu check` usam o arquivo do `"main"`. Pra passar argumentos pro programa: `jabu run . a b`.

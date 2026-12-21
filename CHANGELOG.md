@@ -5,8 +5,14 @@ Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add th
 
 ## 1.6.0
 
+### Changed
+
+- `jabu run` no longer creates a `build/` folder: it compiles in `~/.jabu/cache`, runs the program and removes it. Ctrl+C stops only the program, so the cleanup still happens.
+- `jabu build` leaves only the executable in `build/`, without the `.c` file. `jabu c app.jabu` still shows the generated C.
+
 ### Added
 
+- `jabu run`, `jabu build` and `jabu check` without a file (or with `.` or a folder) use the `"main"` of the folder's `jabu.json`, or its `main.jabu`. Arguments still work: `jabu run . a b`.
 - A function whose first parameter is a struct can be called on it: `app.start()` is the same as `start(app)`, and `bot.run("!", comandos)` finds `jabcord.run`. Calls can be chained: `app.com_porta(8080).start()`.
 
 ## 1.5.0
