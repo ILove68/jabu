@@ -3,6 +3,14 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org). Before 1.0, any version may change the language.
 
+## [0.4.1] - 2026-12-20
+
+### Added
+
+- Windows support: `jabu.exe` runs in PowerShell and builds `.exe` programs with a MinGW `gcc`.
+- `JABU_CC` chooses which C compiler Jabu uses.
+- Text with accents shows correctly in the Windows terminal.
+
 ## [0.4.0] - 2026-12-20
 
 ### Added
@@ -38,7 +46,7 @@ First public version.
 ### Known limitations
 
 - Texts created while the program runs are only freed when it ends.
-- Only Linux x86-64 is supported.
 
+[0.4.1]: https://github.com/jabulang/jabu/releases/tag/v0.4.1
 [0.4.0]: https://github.com/jabulang/jabu/releases/tag/v0.4.0
 [0.3.0]: https://github.com/jabulang/jabu/releases/tag/v0.3.0

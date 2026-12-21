@@ -1,4 +1,6 @@
+#ifndef _WIN32
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 #include <errno.h>
 #include <stdio.h>
@@ -6,8 +8,18 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+
+#ifdef _WIN32
+#include <direct.h>
+#include <process.h>
+#define EXE_SUFFIX ".exe"
+#define DEFAULT_CC "gcc"
+#else
 #include <sys/wait.h>
 #include <unistd.h>
+#define EXE_SUFFIX ""
+#define DEFAULT_CC "cc"
+#endif
 
 #include "arena.h"
 #include "codegen.h"
@@ -47,6 +59,29 @@ static void print_tokens(const char *source) {
     } while (token.kind != TOKEN_EOF);
 }
 
+#ifdef _WIN32
+static int run_process(char *const args[]) {
+    char *quoted[16];
+    char buffers[16][600];
+    int count = 0;
+    for (; args[count] != NULL && count < 15; count++) {
+        if (strchr(args[count], ' ') != NULL) {
+            snprintf(buffers[count], sizeof(buffers[count]), "\"%s\"", args[count]);
+            quoted[count] = buffers[count];
+        } else {
+            quoted[count] = args[count];
+        }
+    }
+    quoted[count] = NULL;
+
+    intptr_t status = _spawnvp(_P_WAIT, args[0], (const char *const *)quoted);
+    if (status == -1) {
+        fprintf(stderr, "error: could not run %s\n", args[0]);
+        return -1;
+    }
+    return (int)status;
+}
+#else
 static int run_process(char *const args[]) {
     pid_t pid = fork();
     if (pid < 0) {
@@ -64,10 +99,21 @@ static int run_process(char *const args[]) {
     if (WIFEXITED(status)) return WEXITSTATUS(status);
     return -1;
 }
+#endif
+
+static int make_folder(const char *path) {
+#ifdef _WIN32
+    return _mkdir(path);
+#else
+    return mkdir(path, 0755);
+#endif
+}
 
 static void program_name(const char *path, char *name, size_t size) {
-    const char *base = strrchr(path, '/');
-    base = base != NULL ? base + 1 : path;
+    const char *base = path;
+    for (const char *p = path; *p != '\0'; p++) {
+        if (*p == '/' || *p == '\\') base = p + 1;
+    }
 
     size_t length = strlen(base);
     const char *dot = strrchr(base, '.');
@@ -80,7 +126,7 @@ static void program_name(const char *path, char *name, size_t size) {
 }
 
 static int build(const Program *program, const char *path, char *binary, size_t size) {
-    if (mkdir("build", 0755) != 0 && errno != EEXIST) {
+    if (make_folder("build") != 0 && errno != EEXIST) {
         fprintf(stderr, "error: could not create the build folder\n");
         return 0;
     }
@@ -90,7 +136,11 @@ static int build(const Program *program, const char *path, char *binary, size_t 
 
     char c_path[256];
     snprintf(c_path, sizeof(c_path), "build/%s.c", name);
-    snprintf(binary, size, "build/%s", name);
+#ifdef _WIN32
+    snprintf(binary, size, "build\\%s" EXE_SUFFIX, name);
+#else
+    snprintf(binary, size, "build/%s" EXE_SUFFIX, name);
+#endif
 
     FILE *out = fopen(c_path, "w");
     if (out == NULL) {
@@ -101,11 +151,15 @@ static int build(const Program *program, const char *path, char *binary, size_t 
     fclose(out);
     if (!ok) return 0;
 
+    char compiler[256];
+    const char *chosen = getenv("JABU_CC");
+    snprintf(compiler, sizeof(compiler), "%s", chosen != NULL && chosen[0] != '\0' ? chosen : DEFAULT_CC);
+
     char *const cc[] = {
-        "cc", "-std=c11", "-O2", "-w", "-o", binary, c_path, NULL
+        compiler, "-std=c11", "-O2", "-w", "-o", binary, c_path, NULL
     };
     if (run_process(cc) != 0) {
-        fprintf(stderr, "error: the C compiler failed\n");
+        fprintf(stderr, "error: the C compiler failed (is '%s' installed? set JABU_CC to use another one)\n", compiler);
         return 0;
     }
     return 1;

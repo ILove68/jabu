@@ -1,4 +1,4 @@
-VERSION := 0.4.0
+VERSION := 0.4.1
 
 CC      ?= cc
 CFLAGS  := -std=c11 -Wall -Wextra -pedantic -DJABU_VERSION=\"$(VERSION)\"
@@ -6,8 +6,10 @@ SOURCES := $(wildcard src/*.c)
 HEADERS := $(wildcard src/*.h)
 PREFIX  ?= /usr/local
 DIST    := jabu-$(VERSION)-linux-x86_64
+WIN_CC  ?= x86_64-w64-mingw32-gcc
+WIN_DIST := jabu-$(VERSION)-windows-x86_64
 
-.PHONY: all debug test install uninstall dist clean
+.PHONY: all debug test install uninstall dist dist-windows clean
 
 all: build/jabu
 
@@ -46,6 +48,14 @@ dist: $(SOURCES) $(HEADERS)
 	cp -r examples build/$(DIST)/
 	tar -C build -czf build/$(DIST).tar.gz $(DIST)
 	@echo "created build/$(DIST).tar.gz"
+
+dist-windows: $(SOURCES) $(HEADERS)
+	@mkdir -p build/$(WIN_DIST)
+	$(WIN_CC) $(CFLAGS) -O2 -static $(SOURCES) -o build/$(WIN_DIST)/jabu.exe
+	cp README.md LICENSE CHANGELOG.md build/$(WIN_DIST)/
+	cp -r examples build/$(WIN_DIST)/
+	cd build && rm -f $(WIN_DIST).zip && zip -qr $(WIN_DIST).zip $(WIN_DIST)
+	@echo "created build/$(WIN_DIST).zip"
 
 clean:
 	rm -rf build

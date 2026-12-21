@@ -44,9 +44,17 @@ fn double(x: int): int {
 
 ## Installation
 
-Jabu runs on Linux x86-64 (or WSL on Windows) and needs a C compiler such as `gcc`.
+Jabu runs on Linux and Windows (x86-64) and needs a C compiler such as `gcc`.
 
-Download the latest version from [Releases](https://github.com/jabulang/jabu/releases), or build from source:
+### Windows
+
+1. Install `gcc` from PowerShell: `winget install BrechtSanders.WinLibs.POSIX.UCRT`
+2. Download `jabu-...-windows-x86_64.zip` from [Releases](https://github.com/jabulang/jabu/releases) and extract it.
+3. Run `.\jabu.exe run examples\hello.jabu` inside the extracted folder.
+
+### Linux
+
+Download `jabu-...-linux-x86_64.tar.gz` from [Releases](https://github.com/jabulang/jabu/releases), or build from source:
 
 ```
 git clone https://github.com/jabulang/jabu.git

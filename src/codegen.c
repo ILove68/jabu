@@ -1127,6 +1127,9 @@ static void emit_signature(Gen *gen, const FnDecl *fn) {
 }
 
 static const char *runtime[] = {
+    "#ifdef _WIN32\n",
+    "#include <windows.h>\n",
+    "#endif\n",
     "#include <stdarg.h>\n",
     "#include <stdbool.h>\n",
     "#include <stdint.h>\n",
@@ -1493,7 +1496,11 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
     list_type_count = 0;
     if (!check_structs(&gen)) return 0;
 
-    FILE *sink = tmpfile();
+#ifdef _WIN32
+    FILE *sink = fopen("NUL", "w");
+#else
+    FILE *sink = fopen("/dev/null", "w");
+#endif
     if (sink == NULL) {
         fprintf(stderr, "error: could not create a temporary file\n");
         return 0;
@@ -1555,6 +1562,6 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
 
     emit_functions(&gen);
 
-    fprintf(out, "int main(void) {\n    f_main();\n    return 0;\n}\n");
+    fprintf(out, "int main(void) {\n#ifdef _WIN32\n    SetConsoleOutputCP(CP_UTF8);\n    SetConsoleCP(CP_UTF8);\n#endif\n    f_main();\n    return 0;\n}\n");
     return !gen.had_error;
 }
