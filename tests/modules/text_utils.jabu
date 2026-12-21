@@ -1,7 +1,7 @@
-fn wrap(text: str): str {
+pub fn wrap(text: str): str {
     return "(" + text + ")"
 }
 
-fn shout(text: str): str {
+pub fn shout(text: str): str {
     return text.upper() + "!"
 }

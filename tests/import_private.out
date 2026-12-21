@@ -1,0 +1,3 @@
+tests/import_private.jabu:6: error: 'geometry.pair' is private: mark it with 'pub' in tests/modules/geometry.jabu to use it here
+tests/import_private.jabu:7: error: 'geometry' is the name of an imported module, pick another name
+tests/import_private.jabu:8: error: 'text' is the name of an imported module, pick another name

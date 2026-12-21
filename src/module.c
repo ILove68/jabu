@@ -137,12 +137,28 @@ static void load_imports(int index) {
         if (found >= 0) {
             free(full);
         } else {
-            char prefix[128];
-            snprintf(prefix, sizeof(prefix), "%s.", name);
-            for (int m = 1; m < module_count; m++) {
-                if (strcmp(modules[m].prefix, prefix) == 0) {
-                    error(module, import->path.line, "two different files are called '%s': %s", name, modules[m].path);
+            /* Two files can have the same name (utils.jabu in two packages): the second one gets a number. */
+            char file_name[100];
+            int file_length = 0;
+            for (int c = 0; c < import->path.length; c++) {
+                char ch = import->path.start[c];
+                if (ch == '/' || ch == '\\') {
+                    file_length = 0;
+                } else if (file_length < (int)sizeof(file_name) - 1) {
+                    file_name[file_length++] = ch;
                 }
+            }
+            if (file_length > 5 && memcmp(file_name + file_length - 5, ".jabu", 5) == 0) file_length -= 5;
+            file_name[file_length] = '\0';
+
+            char prefix[128];
+            snprintf(prefix, sizeof(prefix), "%s.", file_name);
+            for (int number = 2, taken = 1; taken; number++) {
+                taken = 0;
+                for (int m = 1; m < module_count; m++) {
+                    if (strcmp(modules[m].prefix, prefix) == 0) taken = 1;
+                }
+                if (taken) snprintf(prefix, sizeof(prefix), "%s_%d.", file_name, number);
             }
             if (module_count == MAX_MODULES) {
                 error(module, import->path.line, "too many modules in one program%s%s", "", "");
@@ -163,18 +179,39 @@ static int same(Token a, const char *start, int length) {
     return a.length == length && memcmp(a.start, start, (size_t)length) == 0;
 }
 
-static int own_fn(const Module *module, Token name) {
+static const FnDecl *find_fn(const Module *module, const char *start, int length) {
     for (int i = 0; i < module->program.fn_count; i++) {
-        if (same(module->program.fns[i].name, name.start, name.length)) return 1;
+        if (same(module->program.fns[i].name, start, length)) return &module->program.fns[i];
     }
-    return 0;
+    return NULL;
+}
+
+static const StructDecl *find_struct(const Module *module, const char *start, int length) {
+    for (int i = 0; i < module->program.struct_count; i++) {
+        if (same(module->program.structs[i].name, start, length)) return &module->program.structs[i];
+    }
+    return NULL;
+}
+
+static int own_fn(const Module *module, Token name) {
+    return find_fn(module, name.start, name.length) != NULL;
 }
 
 static int own_struct(const Module *module, const char *start, int length) {
-    for (int i = 0; i < module->program.struct_count; i++) {
-        if (same(module->program.structs[i].name, start, length)) return 1;
+    return find_struct(module, start, length) != NULL;
+}
+
+/* Something from another module can only be used if it is marked with 'pub'. */
+static void check_public(const Module *module, int target, const char *qualifier, int qualifier_length,
+                         const char *name, int length, int line) {
+    if (&modules[target] == module) return;
+    const FnDecl *fn = find_fn(&modules[target], name, length);
+    const StructDecl *decl = find_struct(&modules[target], name, length);
+    if ((fn != NULL && !fn->is_pub) || (decl != NULL && !decl->is_pub)) {
+        char full[200];
+        snprintf(full, sizeof(full), "%.*s.%.*s", qualifier_length, qualifier, length, name);
+        error(module, line, "'%s' is private: mark it with 'pub' in %s to use it here", full, modules[target].path);
     }
-    return 0;
 }
 
 static int imported(const Module *module, const char *start, int length) {
@@ -220,7 +257,9 @@ static Token rename_type_name(const Module *module, Token name) {
         error(module, name.line, "module '%s' is not imported (add 'import %s')", text, text);
         return name;
     }
-    return make_token(modules[target].prefix, after, (int)(name.start + name.length - after), name.line);
+    int length = (int)(name.start + name.length - after);
+    check_public(module, target, name.start, (int)(end - name.start), after, length, name.line);
+    return make_token(modules[target].prefix, after, length, name.line);
 }
 
 static Token rename_type(const Module *module, Token type) {
@@ -270,6 +309,7 @@ static void rename_expr(const Module *module, Expr *expr) {
         int target = imported(module, qualifier.start, qualifier.length);
         if (target >= 0) {
             Token name = expr->left->token;
+            check_public(module, target, qualifier.start, qualifier.length, name.start, name.length, name.line);
             Expr *callee = arena_alloc(arena, sizeof(Expr));
             callee->kind = EXPR_NAME;
             callee->token = make_token(modules[target].prefix, name.start, name.length, name.line);
@@ -278,9 +318,18 @@ static void rename_expr(const Module *module, Expr *expr) {
     }
 }
 
+/* A variable with the name of an imported module would make "user.name()" mean two things. */
+static void check_not_module(const Module *module, Token name) {
+    if (imported(module, name.start, name.length) < 0) return;
+    char text[100];
+    snprintf(text, sizeof(text), "%.*s", name.length, name.start);
+    error(module, name.line, "'%s' is the name of an imported module, pick another name%s", text, "");
+}
+
 static void rename_block(const Module *module, Block *block) {
     for (int i = 0; i < block->count; i++) {
         Stmt *stmt = block->items[i];
+        if (stmt->kind == STMT_LET || stmt->kind == STMT_FOR) check_not_module(module, stmt->name);
         if (stmt->has_type) stmt->type = rename_type(module, stmt->type);
         rename_expr(module, stmt->target);
         rename_expr(module, stmt->value);
@@ -295,7 +344,10 @@ static void rename_module(Module *module) {
     Program *program = &module->program;
     for (int i = 0; i < program->fn_count; i++) {
         FnDecl *fn = &program->fns[i];
-        for (int p = 0; p < fn->param_count; p++) fn->params[p].type = rename_type(module, fn->params[p].type);
+        for (int p = 0; p < fn->param_count; p++) {
+            check_not_module(module, fn->params[p].name);
+            fn->params[p].type = rename_type(module, fn->params[p].type);
+        }
         if (fn->has_return_type) fn->return_type = rename_type(module, fn->return_type);
         rename_block(module, &fn->body);
     }

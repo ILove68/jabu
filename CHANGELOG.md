@@ -3,6 +3,23 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org). Before 1.0, any version may change the language.
 
+## [0.5.1] - 2026-12-21
+
+### Changed
+
+- Only functions and structs marked with `pub` can be used from other modules. The rest stays private to its file.
+  Code written for 0.5.0 needs `pub` in front of what other files use.
+
+### Added
+
+- `import "lib/greetings" as hi` gives a module another name.
+- Text inside `{}` in text works: `"{greet("Ana")}"`.
+
+### Fixed
+
+- Two files with the same name in different folders can both be imported.
+- A variable with the name of an imported module is now an error, since `user.name()` would mean two things.
+
 ## [0.5.0] - 2026-12-21
 
 ### Added
@@ -72,6 +89,7 @@ First public version.
 
 - Texts created while the program runs are only freed when it ends.
 
+[0.5.1]: https://github.com/jabulang/jabu/releases/tag/v0.5.1
 [0.5.0]: https://github.com/jabulang/jabu/releases/tag/v0.5.0
 [0.4.3]: https://github.com/jabulang/jabu/releases/tag/v0.4.3
 [0.4.2]: https://github.com/jabulang/jabu/releases/tag/v0.4.2

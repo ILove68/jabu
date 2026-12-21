@@ -10,6 +10,8 @@ typedef struct {
 static const Keyword keywords[] = {
     { "fn", TOKEN_FN },
     { "import", TOKEN_IMPORT },
+    { "pub", TOKEN_PUB },
+    { "as", TOKEN_AS },
     { "struct", TOKEN_STRUCT },
     { "let", TOKEN_LET },
     { "var", TOKEN_VAR },
@@ -29,6 +31,8 @@ static const Keyword keywords[] = {
 static const char *kind_names[] = {
     [TOKEN_FN] = "FN",
     [TOKEN_IMPORT] = "IMPORT",
+    [TOKEN_PUB] = "PUB",
+    [TOKEN_AS] = "AS",
     [TOKEN_STRUCT] = "STRUCT",
     [TOKEN_LET] = "LET",
     [TOKEN_VAR] = "VAR",
@@ -129,6 +133,27 @@ static Token one_or_two(Lexer *lexer, TokenKind single, TokenKind with_equal) {
     return make_token(lexer, single, 1);
 }
 
+/* Finds the closing quote of the text that starts at p. Inside {} there can be more text,
+   like "{greet("Ana")}", so a quote there starts a new text instead of ending this one.
+   Text inside {} has to end on the same line; if it doesn't, the quote ends the outer text. */
+static const char *string_end(const char *p, int inside) {
+    int depth = 0;
+    for (p++; *p != '\0'; p++) {
+        if (inside && *p == '\n') return NULL;
+        if (*p == '"') {
+            if (depth == 0) return p;
+            const char *nested = string_end(p, 1);
+            if (nested == NULL) return p;
+            p = nested;
+        } else if (*p == '{') {
+            depth++;
+        } else if (*p == '}' && depth > 0) {
+            depth--;
+        }
+    }
+    return NULL;
+}
+
 Token lexer_next(Lexer *lexer) {
     skip_whitespace(lexer);
 
@@ -151,15 +176,11 @@ Token lexer_next(Lexer *lexer) {
     }
 
     if (c == '"') {
-        int length = 1;
-        while (lexer->current[length] != '"' && lexer->current[length] != '\0') {
-            length++;
+        const char *end = string_end(lexer->current, 0);
+        if (end == NULL) {
+            return make_token(lexer, TOKEN_ERROR, (int)strlen(lexer->current));
         }
-        if (lexer->current[length] == '\0') {
-            return make_token(lexer, TOKEN_ERROR, length);
-        }
-        length++;
-        return make_token(lexer, TOKEN_STRING, length);
+        return make_token(lexer, TOKEN_STRING, (int)(end - lexer->current) + 1);
     }
 
     switch (c) {

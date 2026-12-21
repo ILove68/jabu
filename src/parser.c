@@ -140,9 +140,21 @@ static Expr *parse_string(Parser *parser) {
             p++;
             continue;
         }
+        /* The matching '}', skipping text in quotes and inner '{}'. */
         const char *close = p + 1;
-        while (close < end && *close != '}') close++;
-        if (close == end) {
+        int depth = 0;
+        while (close < end && (*close != '}' || depth > 0)) {
+            if (*close == '"') {
+                close++;
+                while (close < end && *close != '"') close++;
+            } else if (*close == '{') {
+                depth++;
+            } else if (*close == '}') {
+                depth--;
+            }
+            if (close < end) close++;
+        }
+        if (close >= end) {
             error_at(parser, literal, "missing '}' in text");
             return interp;
         }
@@ -490,6 +502,10 @@ static void parse_import(Parser *parser, Import *import) {
         }
     }
     if (name.length > 5 && memcmp(name.start + name.length - 5, ".jabu", 5) == 0) name.length -= 5;
+    if (match(parser, TOKEN_AS)) {
+        expect(parser, TOKEN_IDENT, "expected a name after 'as'");
+        name = parser->previous;
+    }
     import->name = name;
 
     int valid = name.length > 0 && (isalpha((unsigned char)name.start[0]) || name.start[0] == '_');
@@ -548,19 +564,25 @@ int parse_program(const char *source, const char *path, Arena *arena, Program *p
     int import_capacity = 0;
 
     while (!check(&parser, TOKEN_EOF)) {
+        int is_pub = match(&parser, TOKEN_PUB);
+        if (is_pub && !check(&parser, TOKEN_FN) && !check(&parser, TOKEN_STRUCT)) {
+            error_at(&parser, parser.current, "expected 'fn' or 'struct' after 'pub'");
+        }
         if (match(&parser, TOKEN_FN)) {
             program->fns = grow(&parser, program->fns, program->fn_count, &capacity, sizeof(FnDecl));
+            program->fns[program->fn_count].is_pub = is_pub;
             parse_fn(&parser, &program->fns[program->fn_count++]);
         } else if (match(&parser, TOKEN_IMPORT)) {
             program->imports = grow(&parser, program->imports, program->import_count, &import_capacity, sizeof(Import));
             parse_import(&parser, &program->imports[program->import_count++]);
         } else if (match(&parser, TOKEN_STRUCT)) {
             program->structs = grow(&parser, program->structs, program->struct_count, &struct_capacity, sizeof(StructDecl));
+            program->structs[program->struct_count].is_pub = is_pub;
             parse_struct(&parser, &program->structs[program->struct_count++]);
         } else {
             error_at(&parser, parser.current, "expected 'fn', 'struct' or 'import'");
             while (!check(&parser, TOKEN_FN) && !check(&parser, TOKEN_STRUCT) && !check(&parser, TOKEN_IMPORT) &&
-                   !check(&parser, TOKEN_EOF)) {
+                   !check(&parser, TOKEN_PUB) && !check(&parser, TOKEN_EOF)) {
                 advance(&parser);
             }
         }

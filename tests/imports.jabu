@@ -1,9 +1,9 @@
 import "modules/geometry"
-import "modules/text_utils"
+import "modules/text_utils" as text
 
 // Same name as a function in text_utils: each module has its own names.
-fn shout(text: str): str {
-    return "main: " + text
+fn shout(value: str): str {
+    return "main: " + value
 }
 
 fn main() {
@@ -19,8 +19,7 @@ fn main() {
         print(geometry.describe(p))
     }
 
-    let word = text_utils.shout("oi")
-    let mine = shout("oi")
-    print("{word} {mine}")
-    print("{text_utils.wrap(word)}")
+    let word = text.shout("oi")
+    print("{word} {shout("oi")}")
+    print("{text.wrap(text.shout("a {word} b"))}")
 }

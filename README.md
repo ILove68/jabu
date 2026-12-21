@@ -102,7 +102,7 @@ jabu update             # atualiza a Jabu
 | Listas | `[1, 2, 3]`, `[int]`, `xs[0]`, `.add()`, `.remove()`, `.has()`, `for x in xs` |
 | Texto | `"Olá, {nome}!"`, `+`, `.length`, `.upper()`, `.lower()`, `.trim()`, `.has()` |
 | Entrada e saída | `print(x)` e `input("pergunta")` |
-| Módulos | `import math` ou `import "lib/math"`, e depois `math.dobro(2)` e `math.Ponto { x: 1 }` |
+| Módulos | `import math`, `import "lib/math" as m`, `math.dobro(2)`, e `pub fn` para exportar |
 
 Veja mais em [examples](examples).
 

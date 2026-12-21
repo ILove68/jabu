@@ -1,20 +1,25 @@
 import text_utils
 
-struct Point {
+pub struct Point {
     x: int
     y: int
 }
 
-fn origin(): Point {
+pub fn origin(): Point {
     return Point { x: 0, y: 0 }
 }
 
-fn move(p: Point, dx: int): Point {
+pub fn move(p: Point, dx: int): Point {
     return Point { x: p.x + dx, y: p.y }
 }
 
-fn describe(p: Point): str {
-    return text_utils.wrap("{p.x}, {p.y}")
+pub fn describe(p: Point): str {
+    return text_utils.wrap(pair(p))
+}
+
+// Not marked with pub: only this module can use it.
+fn pair(p: Point): str {
+    return "{p.x}, {p.y}"
 }
 
 fn main() {

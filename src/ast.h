@@ -78,6 +78,7 @@ typedef struct {
     int has_return_type;
     Block body;
     const char *path;
+    int is_pub;
 } FnDecl;
 
 typedef struct {
@@ -85,9 +86,11 @@ typedef struct {
     Param *fields;
     int field_count;
     const char *path;
+    int is_pub;
 } StructDecl;
 
-/* import math, or import "libs/math": the module is called by the last part of the path. */
+/* import math, or import "libs/math": the module is called by the last part of the path,
+   or by the name after 'as'. */
 typedef struct {
     Token path;
     Token name;

@@ -4,6 +4,8 @@
 typedef enum {
     TOKEN_FN,
     TOKEN_IMPORT,
+    TOKEN_PUB,
+    TOKEN_AS,
     TOKEN_STRUCT,
     TOKEN_LET,
     TOKEN_VAR,

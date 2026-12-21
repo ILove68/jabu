@@ -1,0 +1,10 @@
+import "modules/geometry"
+import "modules/text_utils" as text
+
+fn main() {
+    let p = geometry.origin()
+    print(geometry.pair(p))
+    let geometry = 1
+    let text = "oi"
+    print(p)
+}

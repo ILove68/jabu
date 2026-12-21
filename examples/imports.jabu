@@ -1,10 +1,12 @@
 // Each .jabu file is a module. Import it by its path, without ".jabu",
 // and use what it has with the module name in front.
+// Only what is marked with 'pub' can be used from other files.
 import "lib/greetings"
+import "lib/greetings" as hi
 
 fn main() {
     print(greetings.hello("Vini"))
 
     let greeting = greetings.Greeting { name: "Ana", excited: true }
-    print(greetings.make(greeting))
+    print(hi.make(greeting))
 }

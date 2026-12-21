@@ -4,4 +4,4 @@ geometry.Point { x: 1, y: 2 }
 (3, 0)
 (1, 2)
 OI! main: oi
-(OI!)
+(A OI! B!)
