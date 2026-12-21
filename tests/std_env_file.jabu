@@ -1,0 +1,15 @@
+import jabu/env
+
+fn main() {
+    env.load("tests/env/teste.env") catch e {
+        print("erro: {e}")
+    }
+    print(env.get("EXTRA") ?? "(none)")
+    print(env.get("NOME") ?? "(none)")
+    print(env.get("SIMPLES") ?? "(none)")
+    print(env.get("COMENTARIO") ?? "(none)")
+    print((env.get("PATH") ?? "") != "nao pode trocar")
+    env.load("tests/env/nao_existe.env") catch e {
+        print("erro: {e}")
+    }
+}

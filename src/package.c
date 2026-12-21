@@ -182,7 +182,7 @@ int command_init(void) {
     if (!file_exists(ignore_path)) {
         FILE *out = fopen(ignore_path, "wb");
         if (out != NULL) {
-            fputs("build/\njabu_modules/\n", out);
+            fputs("build/\njabu_modules/\n.env\n.env.*\n", out);
             fclose(out);
             printf("Created .gitignore\n");
         }
