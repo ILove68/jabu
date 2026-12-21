@@ -45,9 +45,16 @@ static char *copy_text(const char *start, size_t length) {
     return text;
 }
 
+/* The full path of a file that exists, or NULL. */
 static char *full_path(const char *path) {
 #ifdef _WIN32
-    return _fullpath(NULL, path, 0);
+    /* Unlike realpath, _fullpath does not check that the file exists. */
+    char *full = _fullpath(NULL, path, 0);
+    if (full != NULL && !file_exists(full)) {
+        free(full);
+        return NULL;
+    }
+    return full;
 #else
     return realpath(path, NULL);
 #endif
@@ -129,8 +136,14 @@ static void load_imports(int index) {
             }
         }
         if (full == NULL) {
-            error(module, import->path.line, "could not find module '%s': there is no %s and no package with that name in jabu_modules",
-                  name, path != NULL ? path : "?");
+            int bare = memchr(import->path.start, '/', (size_t)import->path.length) == NULL &&
+                       memchr(import->path.start, '\\', (size_t)import->path.length) == NULL;
+            if (bare) {
+                error(module, import->path.line, "could not find '%s': there is no file or installed package with that name. "
+                      "If it is a package, install it with: jabu install %s", name, name);
+            } else {
+                error(module, import->path.line, "could not find module '%s': there is no %s", name, path != NULL ? path : "?");
+            }
             free(path);
             continue;
         }

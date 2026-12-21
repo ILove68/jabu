@@ -1,1 +1,1 @@
-tests/import_missing.jabu:1: error: could not find module 'nope': there is no tests/modules/nope.jabu and no package with that name in jabu_modules
+tests/import_missing.jabu:1: error: could not find module 'nope': there is no tests/modules/nope.jabu

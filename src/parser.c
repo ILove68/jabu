@@ -696,7 +696,13 @@ int parse_program(const char *source, const char *path, Arena *arena, Program *p
             program->structs[program->struct_count].is_pub = is_pub;
             parse_struct(&parser, &program->structs[program->struct_count++]);
         } else {
-            error_at(&parser, parser.current, "expected 'fn', 'struct' or 'import'");
+            if (check(&parser, TOKEN_IDENT) || check(&parser, TOKEN_LET) || check(&parser, TOKEN_VAR) ||
+                check(&parser, TOKEN_IF) || check(&parser, TOKEN_FOR) || check(&parser, TOKEN_WHILE)) {
+                /* Code outside a function: the most common first mistake. */
+                error_at(&parser, parser.current, "this code is outside a function. Put it inside 'fn main() { ... }'");
+            } else {
+                error_at(&parser, parser.current, "expected 'fn', 'struct' or 'import'");
+            }
             while (!check(&parser, TOKEN_FN) && !check(&parser, TOKEN_STRUCT) && !check(&parser, TOKEN_IMPORT) &&
                    !check(&parser, TOKEN_PUB) && !check(&parser, TOKEN_EOF)) {
                 advance(&parser);

@@ -3,6 +3,14 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org). Before 1.0, any version may change the language.
 
+## [0.8.1] - 2026-12-21
+
+### Fixed
+
+- On Windows, importing a package that is not installed said "could not read logger.jabu".
+  It now says the package is not installed and how to install it.
+- Code written outside a function now says to put it inside `fn main() { ... }`.
+
 ## [0.8.0] - 2026-12-21
 
 ### Added
@@ -138,6 +146,7 @@ First public version.
 
 - Texts created while the program runs are only freed when it ends.
 
+[0.8.1]: https://github.com/jabulang/jabu/releases/tag/v0.8.1
 [0.8.0]: https://github.com/jabulang/jabu/releases/tag/v0.8.0
 [0.7.1]: https://github.com/jabulang/jabu/releases/tag/v0.7.1
 [0.7.0]: https://github.com/jabulang/jabu/releases/tag/v0.7.0
