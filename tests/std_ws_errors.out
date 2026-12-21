@@ -1,0 +1,4 @@
+'http://localhost/' is not a WebSocket address (it starts with ws:// or wss://)
+'ws://' is not a WebSocket address (it starts with ws:// or wss://)
+true
+true

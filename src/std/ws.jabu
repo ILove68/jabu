@@ -1,0 +1,73 @@
+// std/ws: WebSocket client.
+//
+//   import std/ws
+//
+//   let conexao = ws.connect("wss://exemplo.com/socket", {})?
+//   ws.send(conexao, "oi")?
+//   let msg = ws.receive(conexao, 5000)?
+//   if msg.kind == "text" { print(msg.text) }
+//   ws.close(conexao)
+
+extern fn connect_raw(url: str, headers: str): int
+extern fn send_raw(id: int, text: str)
+extern fn receive_raw(id: int, timeout: int): str
+extern fn close_raw(id: int)
+extern fn failed(): bool
+extern fn error_text(): str
+
+// An open connection.
+pub struct Socket {
+    id: int
+    url: str
+}
+
+// What receive gives back.
+//   kind "text": a message arrived, it is in text
+//   kind "timeout": nothing arrived in the time given
+//   kind "close": the server closed the connection, with code and the reason in text
+pub struct Message {
+    kind: str
+    text: str
+    code: int
+}
+
+// Opens a connection. headers go with the first request (Authorization, User-Agent...).
+pub fn connect(url: str, headers: {str: str}): Socket ! str {
+    var lines: [str] = []
+    for name, value in headers {
+        lines.add("{name}: {value}\n")
+    }
+    let id = connect_raw(url, lines.join(""))
+    if failed() {
+        return error(error_text())
+    }
+    return Socket { id: id, url: url }
+}
+
+pub fn send(socket: Socket, text: str): ! str {
+    send_raw(socket.id, text)
+    if failed() {
+        return error(error_text())
+    }
+}
+
+// Waits at most timeout milliseconds for a message.
+pub fn receive(socket: Socket, timeout: int): Message ! str {
+    let raw = receive_raw(socket.id, timeout)
+    if failed() {
+        return error(error_text())
+    }
+    let line = raw.index_of("\n") ?? raw.length
+    let kind = raw.slice(0, line)
+    let rest = raw.slice(line + 1, raw.length)
+    if kind == "close" {
+        let end = rest.index_of("\n") ?? rest.length
+        let code = rest.slice(0, end).to_int() catch 1005
+        return Message { kind: "close", text: rest.slice(end + 1, rest.length), code: code }
+    }
+    return Message { kind: kind, text: rest, code: 0 }
+}
+
+pub fn close(socket: Socket) {
+    close_raw(socket.id)
+}

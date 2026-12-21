@@ -161,7 +161,7 @@ static void load_imports(int index) {
                 if (strcmp(std_sources[s].name, std_name) == 0) known = 1;
             }
             if (!known) {
-                error(module, import->path.line, "there is no std/%s (the standard library has fs, time, env, http and json)%s", std_name, "");
+                error(module, import->path.line, "there is no std/%s (the standard library has fs, time, env, http, json and ws)%s", std_name, "");
                 continue;
             }
             char key[80];

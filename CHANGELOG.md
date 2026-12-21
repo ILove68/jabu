@@ -3,6 +3,14 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add things, and code that works keeps working.
 
+## [1.2.0] - 2026-12-21
+
+### Added
+
+- `std/ws`: WebSocket client, with `ws://` and `wss://`. `ws.receive(socket, ms)` waits at most that long and
+  answers `"timeout"`, so a program can do other things (like a heartbeat) while it waits. Pings are
+  answered by themselves. On Linux and Termux, `wss://` uses the system OpenSSL; on Windows, WinHTTP.
+
 ## [1.1.0] - 2026-12-21
 
 ### Added

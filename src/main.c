@@ -106,9 +106,16 @@ static int build(const Program *program, const char *path, char *binary, size_t 
         return 0;
     }
 
+#ifdef _WIN32
     char *const cc[] = {
         compiler, "-std=c11", "-O2", "-w", "-o", binary, c_path, NULL
     };
+#else
+    /* -ldl: std/ws loads OpenSSL with dlopen, which older Linux keeps in libdl */
+    char *const cc[] = {
+        compiler, "-std=c11", "-O2", "-w", "-o", binary, c_path, "-ldl", NULL
+    };
+#endif
     if (run_process(cc) != 0) {
         fprintf(stderr, "error: the C compiler failed (%s)\n", compiler);
         return 0;

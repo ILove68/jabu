@@ -90,7 +90,7 @@ fn main() {
 }
 ```
 
-São eles: [fs](std/fs.md), [time](std/time.md), [env](std/env.md), [json](std/json.md) e [http](std/http.md).
+São eles: [fs](std/fs.md), [time](std/time.md), [env](std/env.md), [json](std/json.md), [http](std/http.md) e [ws](std/ws.md).
 
 ## Pacotes da comunidade
 

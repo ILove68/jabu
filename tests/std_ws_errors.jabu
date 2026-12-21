@@ -1,0 +1,16 @@
+import std/ws
+
+fn main() {
+    ws.connect("http://localhost/", {}) catch e {
+        print(e)
+    }
+    ws.connect("ws://", {}) catch e {
+        print(e)
+    }
+    ws.connect("ws://127.0.0.1:1/", {}) catch e {
+        print(e.starts_with("could not connect to 127.0.0.1"))
+    }
+    ws.connect("ws://this-host-does-not-exist.invalid/", {}) catch e {
+        print(e.starts_with("could not find this-host-does-not-exist.invalid"))
+    }
+}

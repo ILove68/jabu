@@ -136,6 +136,7 @@ See the list and how to publish yours at [jabulang/packages](https://github.com/
 | Files | `import std/fs`, `fs.read("a.txt")?`, `fs.write(...)`, `fs.list("folder")` |
 | JSON | `import std/json`, `json.parse(text)?`, `json.encode(value)` |
 | Web | `import std/http`, a server with routes, and `http.fetch` to call APIs |
+| WebSocket | `import std/ws`, `ws.connect("wss://...")`, `ws.send`, `ws.receive` |
 | Time and environment | `std/time` (`now`, `sleep`, `format`) and `std/env` (`get`, `args`) |
 
 ## An API in Jabu

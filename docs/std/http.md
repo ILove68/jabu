@@ -127,5 +127,5 @@ O `fetch` usa o `curl` do sistema, que já vem no Windows 10 e 11 e na maioria d
 ## O que ainda não dá
 
 - O servidor atende uma requisição de cada vez. Pra maioria das APIs não faz diferença, mas uma rota que demora segura as outras.
-- Ainda não tem WebSocket.
+- Pra WebSocket, use o [std/ws](ws.md).
 - Ainda não dá pra servir arquivo binário, como imagem.
