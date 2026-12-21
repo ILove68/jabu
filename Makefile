@@ -1,4 +1,4 @@
-VERSION := 1.3.0
+VERSION := 1.4.0
 
 CC      ?= cc
 CFLAGS  := -std=c11 -Wall -Wextra -pedantic -DJABU_VERSION=\"$(VERSION)\"
@@ -10,7 +10,7 @@ WIN_CC  ?= x86_64-w64-mingw32-gcc
 WIN_DIST := jabu-$(VERSION)-windows-x86_64
 TCC_URL := https://download.savannah.gnu.org/releases/tinycc/tcc-0.9.27-win64-bin.zip
 
-.PHONY: dist-arm64 all debug runtime test install uninstall dist dist-windows clean
+.PHONY: dist-arm64 dist-macos all debug runtime test install uninstall dist dist-windows clean
 
 all: build/jabu
 
@@ -72,6 +72,23 @@ dist-arm64: $(SOURCES) $(HEADERS) $(EMBEDDED)
 	cp -r examples docs build/$(ARM_DIST)/
 	tar -C build -czf build/$(ARM_DIST).tar.gz $(ARM_DIST)
 	@echo "created build/$(ARM_DIST).tar.gz"
+
+# macOS, for Intel (x86_64) and Apple Silicon (arm64). Made with zig too.
+# macOS has no static binaries: these link to the system's libSystem, which every Mac has.
+MAC_CC ?= python3 -m ziglang cc
+MAC_X64_DIST := jabu-$(VERSION)-macos-x86_64
+MAC_ARM_DIST := jabu-$(VERSION)-macos-arm64
+
+dist-macos: $(SOURCES) $(HEADERS) $(EMBEDDED)
+	@mkdir -p build/$(MAC_X64_DIST) build/$(MAC_ARM_DIST)
+	$(MAC_CC) -target x86_64-macos.11.0 $(CFLAGS) -O2 $(SOURCES) -o build/$(MAC_X64_DIST)/jabu
+	$(MAC_CC) -target aarch64-macos.11.0 $(CFLAGS) -O2 $(SOURCES) -o build/$(MAC_ARM_DIST)/jabu
+	for dist in $(MAC_X64_DIST) $(MAC_ARM_DIST); do \
+		cp README.md LICENSE CHANGELOG.md build/$$dist/ && \
+		cp -r examples docs build/$$dist/ && \
+		tar -C build -czf build/$$dist.tar.gz $$dist && \
+		echo "created build/$$dist.tar.gz" || exit 1; \
+	done
 
 dist-windows: $(SOURCES) $(HEADERS) $(EMBEDDED)
 	@mkdir -p build/$(WIN_DIST)

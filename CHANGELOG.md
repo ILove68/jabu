@@ -3,6 +3,17 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add things, and code that works keeps working.
 
+## 1.4.0
+
+### Added
+
+- macOS support, on Intel and Apple Silicon. The installer (`install.sh`) and `jabu update` now work on a Mac, and `make dist-macos` builds both versions.
+
+### Fixed
+
+- `jabu/http` and `jabu/ws` compile on macOS, which has no `MSG_NOSIGNAL`: a client that disconnects no longer kills the program there.
+- `jabu/ws` finds Homebrew's OpenSSL for `wss://` on macOS.
+
 ## 1.3.0
 
 ### Added

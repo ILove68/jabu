@@ -2,6 +2,10 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#ifdef __APPLE__
+#include <limits.h>
+#include <mach-o/dyld.h>
+#endif
 #include "system.h"
 
 #include <errno.h>
@@ -221,6 +225,13 @@ int own_folder(char *out, size_t size) {
 #ifdef _WIN32
     DWORD length = GetModuleFileNameA(NULL, out, (DWORD)size);
     if (length == 0 || length >= size) return 0;
+#elif defined(__APPLE__)
+    char raw[4096];
+    uint32_t raw_size = sizeof(raw);
+    if (_NSGetExecutablePath(raw, &raw_size) != 0) return 0;
+    char resolved[PATH_MAX];
+    if (realpath(raw, resolved) == NULL || strlen(resolved) >= size) return 0;
+    strcpy(out, resolved);
 #else
     ssize_t length = readlink("/proc/self/exe", out, size - 1);
     if (length <= 0) return 0;

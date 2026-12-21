@@ -66,7 +66,7 @@ This is Windows 11's **Smart App Control**. It blocks every program without a di
 
 Then run `jabu version` again.
 
-### Linux and Termux
+### Linux, macOS and Termux
 
 In a terminal:
 
@@ -74,7 +74,7 @@ In a terminal:
 curl -fsSL https://jabu.vinipires.dev/install.sh | sh
 ```
 
-Needs a C compiler: `sudo apt install build-essential` on Ubuntu, or `pkg install clang` on Termux.
+Needs a C compiler: `sudo apt install build-essential` on Ubuntu, `xcode-select --install` on a Mac, or `pkg install clang` on Termux.
 
 To update later, run `jabu update`.
 

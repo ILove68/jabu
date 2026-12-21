@@ -66,7 +66,7 @@ Isso é o **Controle Inteligente de Aplicativos** (Smart App Control) do Windows
 
 Depois é só rodar `jabu version` de novo.
 
-### Linux e Termux
+### Linux, macOS e Termux
 
 No terminal:
 
@@ -74,7 +74,7 @@ No terminal:
 curl -fsSL https://jabu.vinipires.dev/install.sh | sh
 ```
 
-Precisa de um compilador C: no Ubuntu, `sudo apt install build-essential`, e no Termux, `pkg install clang`.
+Precisa de um compilador C: no Ubuntu, `sudo apt install build-essential`, no Mac, `xcode-select --install`, e no Termux, `pkg install clang`.
 
 Para atualizar depois, é só rodar `jabu update`.
 

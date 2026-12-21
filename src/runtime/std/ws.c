@@ -454,6 +454,11 @@ static void jabu_std__ws__close_raw(int64_t id) {
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
+#include <signal.h>
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0   /* macOS: SIGPIPE is ignored in jabu_ws_open instead */
+#define JABU_IGNORE_SIGPIPE 1
+#endif
 
 static int64_t jabu_ws_now_ms(void) {
     struct timespec now;
@@ -487,7 +492,11 @@ static struct {
 static bool jabu_load_tls(void) {
     if (jabu_tls.tried) return jabu_tls.ok;
     jabu_tls.tried = true;
-    const char *names[] = { "libssl.so.3", "libssl.so", "libssl.so.1.1", "libssl.3.dylib", NULL };
+    /* On macOS, /usr/lib/libssl is LibreSSL and aborts when loaded, so only Homebrew's OpenSSL is tried. */
+    const char *names[] = { "libssl.so.3", "libssl.so", "libssl.so.1.1",
+                            "/opt/homebrew/opt/openssl@3/lib/libssl.3.dylib",
+                            "/usr/local/opt/openssl@3/lib/libssl.3.dylib",
+                            "/opt/local/lib/libssl.3.dylib", NULL };
     void *library = NULL;
     for (int i = 0; names[i] != NULL && library == NULL; i++) library = dlopen(names[i], RTLD_NOW);
     if (library == NULL) {
@@ -655,6 +664,9 @@ static void jabu_ws_free(JabuWs *ws) {
 }
 
 static int jabu_ws_open_tcp(const char *host, int port, const char **problem) {
+#ifdef JABU_IGNORE_SIGPIPE
+    signal(SIGPIPE, SIG_IGN);
+#endif
     char service[16];
     snprintf(service, sizeof(service), "%d", port);
     struct addrinfo hints;
@@ -692,8 +704,12 @@ static int64_t jabu_std__ws__connect_raw(const char *url, const char *headers) {
         return -1;
     }
     if (secure && !jabu_load_tls()) {
+#ifdef __APPLE__
+        jabu_std_fail("wss:// needs OpenSSL, which was not found. Install it with: brew install openssl@3");
+#else
         jabu_std_fail("wss:// needs OpenSSL, which was not found. Install it with: sudo apt install libssl3 "
                       "(on Termux: pkg install openssl)");
+#endif
         return -1;
     }
     int slot = -1;

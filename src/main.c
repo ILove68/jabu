@@ -100,6 +100,8 @@ static int build(const Program *program, const char *path, char *binary, size_t 
     if (!choose_compiler(compiler, sizeof(compiler))) {
 #ifdef _WIN32
         fprintf(stderr, "error: no C compiler found. Keep the 'tcc' folder next to jabu.exe, or install gcc\n");
+#elif defined(__APPLE__)
+        fprintf(stderr, "error: no C compiler found. Install one with 'xcode-select --install'\n");
 #else
         fprintf(stderr, "error: no C compiler found. Install one with 'sudo apt install build-essential'\n");
 #endif

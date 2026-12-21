@@ -8,7 +8,7 @@ No **Windows**, abre o PowerShell e cola:
 irm https://jabu.vinipires.dev/install.ps1 | iex
 ```
 
-No **Linux** (e no Termux, no Android):
+No **Linux**, no **Mac** e no Termux (Android):
 
 ```
 curl -fsSL https://jabu.vinipires.dev/install.sh | sh
@@ -20,7 +20,7 @@ Fecha o terminal, abre de novo e confere:
 jabu version
 ```
 
-No Linux você também precisa de um compilador de C, porque a Jabu usa ele por baixo. No Ubuntu é `sudo apt install build-essential`, e no Termux é `pkg install clang`. No Windows ele já vem junto.
+No Linux e no Mac você também precisa de um compilador de C, porque a Jabu usa ele por baixo. No Ubuntu é `sudo apt install build-essential`, no Mac é `xcode-select --install` e no Termux é `pkg install clang`. No Windows ele já vem junto.
 
 ## O primeiro programa
 

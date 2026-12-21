@@ -74,7 +74,14 @@ static bool jabu_load_sockets(void) {
 #else
 typedef int JabuSocket;
 #define JABU_BAD_SOCKET (-1)
+#include <signal.h>
+/* macOS has no MSG_NOSIGNAL: ignore SIGPIPE so a client that leaves doesn't kill the server */
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+static bool jabu_load_sockets(void) { signal(SIGPIPE, SIG_IGN); return true; }
+#else
 static bool jabu_load_sockets(void) { return true; }
+#endif
 #define jabu_socket socket
 #define jabu_setsockopt setsockopt
 #define jabu_bind(s, a, l) bind(s, (const struct sockaddr *)(a), (socklen_t)(l))
