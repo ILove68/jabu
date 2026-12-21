@@ -1,0 +1,26 @@
+import "std/fs"
+
+fn main() {
+    let path = "build/test_std_fs.txt"
+    fs.write(path, "one\n") catch e {
+        print("write failed: {e}")
+        return
+    }
+    fs.append(path, "two\n") catch e {
+        print("append failed: {e}")
+        return
+    }
+    let content = fs.read(path) catch ""
+    print(content.split("\n"))
+    print(fs.exists(path))
+    fs.remove(path) catch e {
+        print("remove failed: {e}")
+        return
+    }
+    print(fs.exists(path))
+    let missing = fs.read("build/this_file_is_not_here.txt") catch e {
+        print(e.starts_with("could not open build/this_file_is_not_here.txt"))
+        return
+    }
+    print(missing)
+}

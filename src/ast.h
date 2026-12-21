@@ -92,6 +92,7 @@ typedef struct {
     Block body;
     const char *path;
     int is_pub;
+    int is_extern;  /* written in C by the runtime; only the standard library has these */
 } FnDecl;
 
 typedef struct {

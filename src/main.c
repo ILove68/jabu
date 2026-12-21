@@ -325,7 +325,12 @@ int main(int argc, char **argv) {
                 if (strcmp(command, "run") == 0) {
                     arena_free(&arena);
                     free_modules();
-                    char *const args[] = { binary, NULL };
+                    /* jabu run app.jabu a b: the program gets a and b in env.args() */
+                    char *args[32];
+                    int count = 0;
+                    args[count++] = binary;
+                    for (int i = 3; i < argc && count < 31; i++) args[count++] = argv[i];
+                    args[count] = NULL;
                     int code = run_process(args);
                     return code < 0 ? 1 : code;
                 }

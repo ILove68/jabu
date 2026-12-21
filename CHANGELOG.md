@@ -1,7 +1,32 @@
 # Changelog
 
 All notable changes to Jabu are listed here.
-Jabu follows [Semantic Versioning](https://semver.org). Before 1.0, any version may change the language.
+Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add things, and code that works keeps working.
+
+## [1.0.0] - 2026-12-21
+
+The first stable version. From here on, code that works on 1.x keeps working on every 1.x.
+
+### Added
+
+- The standard library, inside the compiler (nothing to install):
+  - `std/fs`: `read`, `write`, `append`, `remove`, `exists`, `is_folder`, `make_folder` and `list`.
+  - `std/time`: `now`, `since`, `sleep` and `format`.
+  - `std/env`: `get` and `args`. `jabu run app.jabu a b` now passes `a b` to the program.
+  - `std/json`: `parse` with clear errors, `encode`, and functions to build, change and read values.
+  - `std/http`: a web server with routes, `:params`, query, headers, JSON, 404 and 405, CORS and
+    `OPTIONS`, plus `fetch` and `get_text` to call other servers (HTTPS included).
+- Text methods: `split`, `join`, `replace`, `starts_with`, `ends_with`, `index_of`, `slice`, `chars`,
+  `repeat` and `to_int`. `slice` and `index_of` count characters, so accents and emoji work.
+- Texts can be compared with `<`, `<=`, `>` and `>=` (alphabetical order).
+- `import std/http` and `import lib/math` work without quotes too.
+- Documentation in `docs/`: the whole language and the standard library, with examples.
+  `python3 tools/check_docs.py` checks that every example compiles.
+
+### Changed
+
+- Using a word of the language as a name (`fn f(to: int)`) now says so and suggests another name,
+  instead of a list of confusing errors.
 
 ## [0.9.0] - 2026-12-21
 

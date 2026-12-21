@@ -51,6 +51,23 @@ static void expect(Parser *parser, TokenKind kind, const char *message) {
         advance(parser);
         return;
     }
+    /* fn reply(to: Message): 'to' is a keyword, say so instead of a confusing error */
+    Token token = parser->current;
+    int word = kind == TOKEN_IDENT && token.length > 0 && token.length < 32 && isalpha((unsigned char)token.start[0]);
+    for (int i = 0; word && i < token.length; i++) {
+        word = isalpha((unsigned char)token.start[i]) || token.start[i] == '_';
+    }
+    if (word) {
+        char text[160];
+        snprintf(text, sizeof(text), "'%.*s' is a word of the Jabu language, so it cannot be a name. Pick another one, like '%.*s_'",
+                 token.length, token.start, token.length, token.start);
+        if (!parser->panic) {
+            parser->had_error = 1;
+            fprintf(stderr, "%s:%d: error: %s\n", parser->path, token.line, text);
+        }
+        advance(parser);   /* use it as the name and go on, so the next errors are real ones */
+        return;
+    }
     error_at(parser, parser->current, message);
 }
 
@@ -686,6 +703,17 @@ static void parse_import(Parser *parser, Import *import) {
     } else {
         expect(parser, TOKEN_IDENT, "expected a module name or a path in quotes after 'import'");
         import->path = parser->previous;
+        /* import std/http: a path without quotes, written together */
+        while (check(parser, TOKEN_SLASH) && parser->current.start == import->path.start + import->path.length) {
+            advance(parser);
+            Token slash = parser->previous;
+            if (!check(parser, TOKEN_IDENT) || parser->current.start != slash.start + 1) {
+                error_at(parser, parser->current, "expected a name after '/' in the import");
+                break;
+            }
+            advance(parser);
+            import->path.length = (int)(parser->previous.start + parser->previous.length - import->path.start);
+        }
     }
 
     /* The module name is the last part of the path, without '.jabu'. */
@@ -738,6 +766,11 @@ static void parse_fn(Parser *parser, FnDecl *fn) {
         fn->has_return_type = 1;
     }
 
+    if (fn->is_extern) {
+        fn->body.items = NULL;
+        fn->body.count = 0;
+        return;
+    }
     fn->body = parse_block(parser);
 }
 
@@ -761,12 +794,17 @@ int parse_program(const char *source, const char *path, Arena *arena, Program *p
 
     while (!check(&parser, TOKEN_EOF)) {
         int is_pub = match(&parser, TOKEN_PUB);
-        if (is_pub && !check(&parser, TOKEN_FN) && !check(&parser, TOKEN_STRUCT)) {
+        int is_extern = match(&parser, TOKEN_EXTERN);
+        if ((is_pub || is_extern) && !check(&parser, TOKEN_FN) && !check(&parser, TOKEN_STRUCT)) {
             error_at(&parser, parser.current, "expected 'fn' or 'struct' after 'pub'");
+        }
+        if (is_extern && !check(&parser, TOKEN_FN)) {
+            error_at(&parser, parser.current, "expected 'fn' after 'extern'");
         }
         if (match(&parser, TOKEN_FN)) {
             program->fns = grow(&parser, program->fns, program->fn_count, &capacity, sizeof(FnDecl));
             program->fns[program->fn_count].is_pub = is_pub;
+            program->fns[program->fn_count].is_extern = is_extern;
             parse_fn(&parser, &program->fns[program->fn_count++]);
         } else if (match(&parser, TOKEN_IMPORT)) {
             program->imports = grow(&parser, program->imports, program->import_count, &import_capacity, sizeof(Import));

@@ -1,0 +1,44 @@
+import "std/json"
+
+fn show(text: str) {
+    let value = json.parse(text) catch e {
+        print("error: {e}")
+        return
+    }
+    print(json.encode(value))
+}
+
+fn main() {
+    var user = json.object()
+    user = json.set(user, "name", json.str("Jabu"))
+    user = json.set(user, "version", json.num(1))
+    user = json.set(user, "fast", json.boolean(true))
+    user = json.set(user, "nothing", json.null())
+    var tags = json.array()
+    tags = json.push(tags, json.str("tab\tand \"quotes\""))
+    user = json.set(user, "tags", tags)
+    print(json.encode(user))
+
+    show("\{\"a\": [1, 2, \{\"b\": null\}], \"c\": \"olá\\u00e9\", \"d\": -12, \"e\": false\}")
+    show("[]")
+    show("  42 ")
+    show("\{\"a\": \}")
+    show("[1, 2\}")
+    show("\{\"a\": 1")
+    show("\"no end")
+    show("nope")
+    show("1 2")
+    show("")
+
+    let parsed = json.parse("\{\"name\": \"Ana\", \"age\": 30, \"admin\": true, \"list\": [10, 20]\}") catch json.null()
+    print(json.text(parsed, "name") ?? "?")
+    print(json.int(parsed, "age") ?? 0)
+    print(json.bool(parsed, "admin") ?? false)
+    print(json.text(parsed, "missing") ?? "no name")
+    print(json.keys(parsed))
+    if let list = json.get(parsed, "list") {
+        if let second = json.at(list, 1) {
+            print(json.encode(second))
+        }
+    }
+}

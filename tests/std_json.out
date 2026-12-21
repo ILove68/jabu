@@ -1,0 +1,17 @@
+{"name":"Jabu","version":1,"fast":true,"nothing":null,"tags":["tab\tand \"quotes\""]}
+{"a":[1,2,{"b":null}],"c":"oláé","d":-12,"e":false}
+[]
+42
+error: the key 'a' has no value (position 6)
+error: '}' does not close this array (position 5)
+error: the text ended before closing all brackets
+error: text without a closing quote
+error: unexpected 'n' at position 0
+error: extra text at position 2
+error: there is no value in the text
+Ana
+30
+true
+no name
+["name", "age", "admin", "list"]
+20

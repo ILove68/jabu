@@ -1,0 +1,23 @@
+// Files and folders with std/fs: a small diary.
+import "std/fs"
+import "std/time"
+
+fn main() {
+    fs.make_folder("diario") catch e {
+        print(e)
+        return
+    }
+
+    let hoje = time.format(time.now()).slice(0, 10)
+    let arquivo = "diario/{hoje}.txt"
+    fs.append(arquivo, "- escrevi meu primeiro programa em Jabu\n") catch e {
+        print("não consegui escrever: {e}")
+        return
+    }
+
+    let paginas = fs.list("diario") catch []
+    for pagina in paginas {
+        let texto = fs.read("diario/{pagina}") catch ""
+        print("{pagina}: {texto.split("\n").length - 1} linhas")
+    }
+}

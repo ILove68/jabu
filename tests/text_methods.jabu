@@ -1,0 +1,20 @@
+fn main() {
+    let s = "olá, mundo, jabu"
+    print(s.split(", "))
+    print(s.starts_with("olá"))
+    print(s.ends_with("jabu"))
+    print(s.replace("mundo", "Brasil"))
+    print(s.slice(0, 3))
+    print(s.index_of("mundo") ?? -1)
+    print(s.index_of("x") ?? -1)
+    print("ab".repeat(3))
+    print("olá".chars())
+    print(["a", "b", "c"].join("-"))
+    print("42".to_int() catch 0)
+    print("4x".to_int() catch -1)
+    let n = "abc".to_int() catch e {
+        print(e)
+        return
+    }
+    print(n)
+}

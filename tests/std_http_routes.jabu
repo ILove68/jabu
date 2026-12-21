@@ -1,0 +1,14 @@
+import "std/http"
+
+fn main() {
+    print(http.match_path("/users/:id", "/users/42") ?? {})
+    print(http.match_path("/users/:id/posts/:post", "/users/7/posts/hello") ?? {})
+    print(http.match_path("/users/:id", "/users") ?? {})
+    print(http.match_path("/", "/") ?? {})
+    print(http.match_path("/notes", "/notes/") ?? {"no": "match"})
+    print(http.match_path("/notes/:id/", "/notes/3") ?? {})
+    print(http.reason(404))
+    print(http.cors(http.text(200, "")).headers["Access-Control-Allow-Origin"])
+    let page = http.with_header(http.html(200, "<h1>oi</h1>"), "X-Jabu", "1")
+    print(page.headers)
+}

@@ -10,6 +10,7 @@ typedef enum {
     TOKEN_CATCH,
     TOKEN_AND,
     TOKEN_OR,
+    TOKEN_EXTERN,
     TOKEN_STRUCT,
     TOKEN_LET,
     TOKEN_VAR,

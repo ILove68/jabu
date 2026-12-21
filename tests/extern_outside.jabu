@@ -1,0 +1,4 @@
+extern fn secret(): int
+
+fn main() {
+}

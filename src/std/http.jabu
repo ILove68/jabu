@@ -1,0 +1,273 @@
+// std/http: web servers and requests to other servers.
+//
+//   import "std/http"
+//
+//   fn hello(req: http.Request): http.Response {
+//       return http.text(200, "Olá, {req.query.get("nome") ?? "mundo"}!")
+//   }
+//
+//   fn main() {
+//       let routes = [http.get("/hello", hello)]
+//       http.serve(8080, routes) catch e {
+//           print(e)
+//       }
+//   }
+
+extern fn listen_raw(port: int): int
+extern fn accept_raw(server: int): int
+extern fn read_raw(client: int): str
+extern fn write_raw(client: int, data: str)
+extern fn close_raw(client: int)
+extern fn fetch_raw(method: str, url: str, headers: str, body: str): str
+extern fn byte_length(text: str): int
+extern fn failed(): bool
+extern fn error_text(): str
+
+pub extern fn url_decode(text: str): str
+pub extern fn url_encode(text: str): str
+
+pub struct Request {
+    method: str
+    path: str
+    query: {str: str}
+    params: {str: str}
+    headers: {str: str}
+    body: str
+}
+
+pub struct Response {
+    status: int
+    headers: {str: str}
+    body: str
+}
+
+pub struct Route {
+    method: str
+    path: str
+    handler: fn(Request): Response
+}
+
+// Responses
+
+pub fn text(status: int, body: str): Response {
+    return Response { status: status, headers: {"Content-Type": "text/plain; charset=utf-8"}, body: body }
+}
+
+pub fn html(status: int, body: str): Response {
+    return Response { status: status, headers: {"Content-Type": "text/html; charset=utf-8"}, body: body }
+}
+
+// body is JSON text, like the result of json.encode
+pub fn json(status: int, body: str): Response {
+    return Response { status: status, headers: {"Content-Type": "application/json; charset=utf-8"}, body: body }
+}
+
+pub fn redirect(location: str): Response {
+    return Response { status: 302, headers: {"Location": location}, body: "" }
+}
+
+// The same response with one more header.
+pub fn with_header(response: Response, name: str, value: str): Response {
+    var result = response
+    result.headers[name] = value
+    return result
+}
+
+// Lets pages from any site call this API from the browser.
+pub fn cors(response: Response): Response {
+    var result = response
+    result.headers["Access-Control-Allow-Origin"] = "*"
+    result.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+    result.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
+    return result
+}
+
+// Routes. A part of the path that starts with ':' is a parameter: "/users/:id" gives req.params["id"].
+
+pub fn route(method: str, path: str, handler: fn(Request): Response): Route {
+    return Route { method: method.upper(), path: path, handler: handler }
+}
+
+pub fn get(path: str, handler: fn(Request): Response): Route {
+    return route("GET", path, handler)
+}
+
+pub fn post(path: str, handler: fn(Request): Response): Route {
+    return route("POST", path, handler)
+}
+
+pub fn put(path: str, handler: fn(Request): Response): Route {
+    return route("PUT", path, handler)
+}
+
+pub fn patch(path: str, handler: fn(Request): Response): Route {
+    return route("PATCH", path, handler)
+}
+
+pub fn delete(path: str, handler: fn(Request): Response): Route {
+    return route("DELETE", path, handler)
+}
+
+// The server
+
+// Answers requests on this port until the program stops. Each request is shown in the terminal.
+pub fn serve(port: int, routes: [Route]): ! str {
+    let server = listen_raw(port)
+    if failed() {
+        return error(error_text())
+    }
+    print("Listening on http://localhost:{port}")
+    while true {
+        let client = accept_raw(server)
+        if !failed() {
+            answer(client, routes)
+        }
+    }
+}
+
+fn answer(client: int, routes: [Route]) {
+    let raw = read_raw(client)
+    var response = text(400, "Bad Request")
+    var method = "?"
+    var path = "?"
+    if !failed() {
+        if let req = parse_request(raw) {
+            method = req.method
+            path = req.path
+            response = dispatch(req, routes)
+        }
+    }
+    write_raw(client, render(response))
+    close_raw(client)
+    print("{method} {path} {response.status}")
+}
+
+fn dispatch(req: Request, routes: [Route]): Response {
+    var path_found = false
+    for r in routes {
+        if let params = match_path(r.path, req.path) {
+            path_found = true
+            if r.method == req.method or (r.method == "GET" and req.method == "HEAD") {
+                var full = req
+                full.params = params
+                return r.handler(full)
+            }
+        }
+    }
+    if path_found and req.method == "OPTIONS" {
+        // what a browser asks before calling an API from another site
+        return cors(Response { status: 204, headers: {}, body: "" })
+    }
+    if path_found {
+        return text(405, "Method Not Allowed")
+    }
+    return text(404, "Not Found")
+}
+
+// "/users/:id" and "/users/7" give {"id": "7"}; none when they don't match.
+pub fn match_path(pattern: str, path: str): {str: str}? {
+    let want = without_slash(pattern.trim()).split("/")
+    let got = without_slash(path).split("/")
+    if want.length != got.length {
+        return none
+    }
+    var params: {str: str} = {}
+    for i, part in want {
+        if part.starts_with(":") {
+            params[part.slice(1, part.length)] = url_decode(got[i])
+        } else if part != got[i] {
+            return none
+        }
+    }
+    return params
+}
+
+// "/notes/" is the same as "/notes"
+fn without_slash(path: str): str {
+    if path.length > 1 and path.ends_with("/") {
+        return path.slice(0, path.length - 1)
+    }
+    return path
+}
+
+fn parse_request(raw: str): Request? {
+    let split_at = raw.index_of("\r\n\r\n") ?? -1
+    if split_at < 0 {
+        return none
+    }
+    let head = raw.slice(0, split_at).split("\r\n")
+    let body = raw.slice(split_at + 4, raw.length)
+    let first = head[0].split(" ")
+    if first.length < 2 {
+        return none
+    }
+
+    var headers: {str: str} = {}
+    for i, line in head {
+        if i > 0 {
+            let colon = line.index_of(":") ?? -1
+            if colon > 0 {
+                headers[line.slice(0, colon).trim().lower()] = line.slice(colon + 1, line.length).trim()
+            }
+        }
+    }
+
+    let target = first[1]
+    var path = target
+    var query: {str: str} = {}
+    let question = target.index_of("?") ?? -1
+    if question >= 0 {
+        path = target.slice(0, question)
+        for pair in target.slice(question + 1, target.length).split("&") {
+            let equals = pair.index_of("=") ?? -1
+            if equals >= 0 {
+                query[url_decode(pair.slice(0, equals))] = url_decode(pair.slice(equals + 1, pair.length))
+            } else if pair != "" {
+                query[url_decode(pair)] = ""
+            }
+        }
+    }
+    return Request { method: first[0].upper(), path: path, query: query, params: {}, headers: headers, body: body }
+}
+
+fn render(response: Response): str {
+    var out = "HTTP/1.1 {response.status} {reason(response.status)}\r\n"
+    for name, value in response.headers {
+        out = out + name + ": " + value + "\r\n"
+    }
+    out = out + "Content-Length: {byte_length(response.body)}\r\nConnection: close\r\n\r\n"
+    return out + response.body
+}
+
+pub fn reason(status: int): str {
+    let reasons = {200: "OK", 201: "Created", 204: "No Content", 301: "Moved Permanently", 302: "Found",
+                   304: "Not Modified", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden",
+                   404: "Not Found", 405: "Method Not Allowed", 409: "Conflict", 422: "Unprocessable Entity",
+                   429: "Too Many Requests", 500: "Internal Server Error", 503: "Service Unavailable"}
+    return reasons.get(status) ?? "Status"
+}
+
+// Requests to other servers (HTTPS works too).
+
+// fetch("GET", "https://api.github.com/zen", {}, "")
+pub fn fetch(method: str, url: str, headers: {str: str}, body: str): Response ! str {
+    var lines = ""
+    for name, value in headers {
+        lines = lines + name + ": " + value + "\n"
+    }
+    let raw = fetch_raw(method.upper(), url, lines, body)
+    if failed() {
+        return error(error_text())
+    }
+    let newline = raw.index_of("\n") ?? 0
+    let status = raw.slice(0, newline).to_int() catch 0
+    return Response { status: status, headers: {}, body: raw.slice(newline + 1, raw.length) }
+}
+
+pub fn get_text(url: str): str ! str {
+    let response = fetch("GET", url, {}, "")?
+    if response.status >= 400 {
+        return error("{url} answered {response.status}")
+    }
+    return response.body
+}

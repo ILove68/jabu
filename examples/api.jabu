@@ -1,0 +1,43 @@
+// A JSON API: jabu run examples/api.jabu, then
+//   curl -X POST -d '{"a": 2, "b": 3}' localhost:8080/somar
+import "std/http"
+import "std/json"
+import "std/env"
+
+fn erro(status: int, mensagem: str): http.Response {
+    var corpo = json.object()
+    corpo = json.set(corpo, "erro", json.str(mensagem))
+    return http.json(status, json.encode(corpo))
+}
+
+fn somar(req: http.Request): http.Response {
+    let dados = json.parse(req.body) catch e {
+        return erro(400, "JSON inválido: {e}")
+    }
+    let a = json.int(dados, "a") ?? 0
+    let b = json.int(dados, "b") ?? 0
+    var corpo = json.object()
+    corpo = json.set(corpo, "resultado", json.num(a + b))
+    return http.json(200, json.encode(corpo))
+}
+
+fn usuario(req: http.Request): http.Response {
+    let id = req.params["id"]
+    if id == "0" {
+        return erro(404, "usuário {id} não existe")
+    }
+    var corpo = json.object()
+    corpo = json.set(corpo, "id", json.str(id))
+    return http.json(200, json.encode(corpo))
+}
+
+fn main() {
+    let porta = (env.get("PORT") ?? "8080").to_int() catch 8080
+    let rotas = [
+        http.post("/somar", somar),
+        http.get("/usuarios/:id", usuario),
+    ]
+    http.serve(porta, rotas) catch e {
+        print("o servidor parou: {e}")
+    }
+}

@@ -1,0 +1,1 @@
+tests/extern_outside.jabu:1: error: 'extern' is only for the standard library

@@ -6,6 +6,7 @@
 #include "package.h"
 #include "parser.h"
 #include "system.h"
+#include "std_embedded.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -111,6 +112,35 @@ static void load_imports(int index) {
             if (other.length == import->name.length && memcmp(other.start, import->name.start, (size_t)other.length) == 0) {
                 error(module, import->path.line, "module '%s' is imported twice%s", name, "");
             }
+        }
+
+        if (import->path.length > 4 && memcmp(import->path.start, "std/", 4) == 0) {
+            /* The standard library lives inside the compiler: std/fs is std_modules["fs"]. */
+            char std_name[64];
+            snprintf(std_name, sizeof(std_name), "%.*s", import->path.length - 4, import->path.start + 4);
+            int known = 0;
+            for (int s = 0; std_sources[s].name != NULL; s++) {
+                if (strcmp(std_sources[s].name, std_name) == 0) known = 1;
+            }
+            if (!known) {
+                error(module, import->path.line, "there is no std/%s (the standard library has fs, time, env, http and json)%s", std_name, "");
+                continue;
+            }
+            char key[80];
+            snprintf(key, sizeof(key), "std:%s", std_name);
+            int found = -1;
+            for (int m = 0; m < module_count; m++) {
+                if (strcmp(modules[m].full, key) == 0) found = m;
+            }
+            if (found < 0) {
+                char path[80];
+                char prefix[80];
+                snprintf(path, sizeof(path), "std/%s.jabu", std_name);
+                snprintf(prefix, sizeof(prefix), "std.%s.", std_name);
+                found = add_module(path, copy_text(key, strlen(key)), prefix);
+            }
+            module->imports[i] = found;
+            continue;
         }
 
         char *path = import_path(module, import->path);
@@ -471,7 +501,24 @@ int load_program(const char *path, Arena *program_arena, Program *program) {
     /* Each module can add more modules to the list while it is loaded. */
     for (int i = 0; i < module_count; i++) {
         Module *module = &modules[i];
-        module->source = read_file(module->path);
+        int is_std = strncmp(module->full, "std:", 4) == 0;
+        if (is_std) {
+            /* Joins the lines of the embedded source. */
+            const char *name = module->full + 4;
+            const char **lines = NULL;
+            for (int s = 0; std_sources[s].name != NULL; s++) {
+                if (strcmp(std_sources[s].name, name) == 0) lines = std_sources[s].lines;
+            }
+            size_t size = 1;
+            for (int l = 0; lines != NULL && lines[l] != NULL; l++) size += strlen(lines[l]);
+            module->source = malloc(size);
+            if (module->source != NULL) {
+                module->source[0] = '\0';
+                for (int l = 0; lines != NULL && lines[l] != NULL; l++) strcat(module->source, lines[l]);
+            }
+        } else {
+            module->source = read_file(module->path);
+        }
         if (module->source == NULL) {
             fprintf(stderr, "error: could not read %s\n", module->path);
             had_error = 1;
@@ -480,6 +527,11 @@ int load_program(const char *path, Arena *program_arena, Program *program) {
         if (!parse_program(module->source, module->path, arena, &module->program)) {
             had_error = 1;
             continue;
+        }
+        for (int f = 0; f < module->program.fn_count && !is_std; f++) {
+            if (module->program.fns[f].is_extern) {
+                error(module, module->program.fns[f].name.line, "'extern' is only for the standard library%s%s", "", "");
+            }
         }
         load_imports(i);
     }

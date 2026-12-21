@@ -129,18 +129,43 @@ See the list and how to publish yours at [jabulang/packages](https://github.com/
 | Errors | `fn divide(a: int, b: int): int ! str`, `return error("...")`, `divide(1, 0)?`, `catch` |
 | Operators | `+ - * / %`, `== != < <= > >=`, `and`, `or`, `!` |
 | Memory | freed on its own by a garbage collector, like Go |
-| Text | `"Hi, {name}!"`, `+`, `.length`, `.upper()`, `.lower()`, `.trim()`, `.has()`, and `\n`, `\"`, `\e` |
+| Text | `"Hi, {name}!"`, `.split()`, `.replace()`, `.slice()`, `.index_of()`, `.to_int()`, `.join()` and more |
 | Input and output | `print(x)` and `input("question")` |
-| Modules | `import math`, `import "lib/math" as m`, `math.double(2)`, and `pub fn` to export |
+| Modules | `import math`, `import lib/math as m`, `math.double(2)`, and `pub fn` to export |
 | Packages | `jabu install name`, `import name`, and a `jabu.json` with the dependencies |
+| Files | `import std/fs`, `fs.read("a.txt")?`, `fs.write(...)`, `fs.list("folder")` |
+| JSON | `import std/json`, `json.parse(text)?`, `json.encode(value)` |
+| Web | `import std/http`, a server with routes, and `http.fetch` to call APIs |
+| Time and environment | `std/time` (`now`, `sleep`, `format`) and `std/env` (`get`, `args`) |
 
-See more in [examples](examples).
+## An API in Jabu
+
+```
+import std/http
+
+fn hello(req: http.Request): http.Response {
+    let name = req.params["name"]
+    return http.json(200, "\{\"hi\": \"{name}\"\}")
+}
+
+fn main() {
+    http.serve(8080, [http.get("/hello/:name", hello)]) catch e {
+        print(e)
+    }
+}
+```
+
+## Documentation
+
+The language and the standard library, with examples, are in [docs](docs/README.md) (in Portuguese).
+See also the programs in [examples](examples).
 
 ## Development
 
 ```
 make debug   # build with memory checks
 make test    # run the tests
+python3 tools/check_docs.py   # check the examples in the docs
 ```
 
 ## Community

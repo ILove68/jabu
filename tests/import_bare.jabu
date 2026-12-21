@@ -1,0 +1,6 @@
+import modules/geometry
+import std/json as j
+fn main() {
+    print(geometry.origin())
+    print(j.encode(j.num(1)))
+}

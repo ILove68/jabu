@@ -1,0 +1,6 @@
+fn f(to: int): int {
+    return to
+}
+fn main() {
+    let none = 1
+}

@@ -1,0 +1,12 @@
+import "std/time"
+import "std/env"
+
+fn main() {
+    let start = time.now()
+    time.sleep(10)
+    print(time.since(start) >= 10)
+    print(time.format(0))
+    print(time.format(1700000000000))
+    print(env.get("JABU_TEST_SURELY_MISSING") ?? "not set")
+    print(env.args().length)
+}

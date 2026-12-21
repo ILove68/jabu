@@ -1,0 +1,319 @@
+// std/json: read and write JSON.
+//
+//   import "std/json"
+//
+//   let data = json.parse(req.body)?
+//   let nome = json.text(data, "nome") ?? "?"
+//
+//   var out = json.object()
+//   out = json.set(out, "ok", json.boolean(true))
+//   print(json.encode(out))      // {"ok":true}
+
+extern fn char_of(code: int): str
+extern fn hex(text: str): int
+
+// One JSON value. kind is "null", "bool", "number", "string", "array" or "object".
+pub struct Value {
+    kind: str
+    text: str
+    number: int
+    flag: bool
+    items: [Value]
+    fields: {str: Value}
+}
+
+// Building values
+
+pub fn null(): Value {
+    return Value { kind: "null", text: "", number: 0, flag: false, items: [], fields: {} }
+}
+
+pub fn boolean(value: bool): Value {
+    var v = null()
+    v.kind = "bool"
+    v.flag = value
+    return v
+}
+
+pub fn num(value: int): Value {
+    var v = null()
+    v.kind = "number"
+    v.number = value
+    v.text = "{value}"
+    return v
+}
+
+pub fn str(value: str): Value {
+    var v = null()
+    v.kind = "string"
+    v.text = value
+    return v
+}
+
+pub fn array(): Value {
+    var v = null()
+    v.kind = "array"
+    return v
+}
+
+pub fn object(): Value {
+    var v = null()
+    v.kind = "object"
+    return v
+}
+
+// The object with one more field (or the field changed).
+pub fn set(object: Value, key: str, value: Value): Value {
+    var result = object
+    result.fields[key] = value
+    return result
+}
+
+// The object without one field.
+pub fn remove(object: Value, key: str): Value {
+    var result = object
+    if result.fields.has(key) {
+        result.fields.remove(key)
+    }
+    return result
+}
+
+// The array with one more item at the end.
+pub fn push(array: Value, value: Value): Value {
+    var result = array
+    result.items.add(value)
+    return result
+}
+
+// {"a": "1"} as a JSON object of strings.
+pub fn from_map(values: {str: str}): Value {
+    var result = object()
+    for key, value in values {
+        result.fields[key] = str(value)
+    }
+    return result
+}
+
+pub fn from_list(values: [str]): Value {
+    var result = array()
+    for value in values {
+        result.items.add(str(value))
+    }
+    return result
+}
+
+// Reading values
+
+pub fn get(object: Value, key: str): Value? {
+    return object.fields.get(key)
+}
+
+pub fn at(array: Value, index: int): Value? {
+    if index < 0 or index >= array.items.length {
+        return none
+    }
+    return array.items[index]
+}
+
+// The text of a string field: json.text(user, "name")
+pub fn text(object: Value, key: str): str? {
+    let v = get(object, key)?
+    if v.kind != "string" {
+        return none
+    }
+    return v.text
+}
+
+pub fn int(object: Value, key: str): int? {
+    let v = get(object, key)?
+    if v.kind != "number" {
+        return none
+    }
+    return v.number
+}
+
+pub fn bool(object: Value, key: str): bool? {
+    let v = get(object, key)?
+    if v.kind != "bool" {
+        return none
+    }
+    return v.flag
+}
+
+pub fn keys(object: Value): [str] {
+    return object.fields.keys()
+}
+
+// Writing JSON text
+
+pub fn encode(value: Value): str {
+    if value.kind == "null" {
+        return "null"
+    } else if value.kind == "bool" {
+        if value.flag {
+            return "true"
+        }
+        return "false"
+    } else if value.kind == "number" {
+        return value.text
+    } else if value.kind == "string" {
+        return quote(value.text)
+    } else if value.kind == "array" {
+        var parts: [str] = []
+        for item in value.items {
+            parts.add(encode(item))
+        }
+        return "[" + parts.join(",") + "]"
+    }
+    var parts: [str] = []
+    for key, item in value.fields {
+        parts.add(quote(key) + ":" + encode(item))
+    }
+    return "\{" + parts.join(",") + "\}"
+}
+
+pub fn quote(text: str): str {
+    let escaped = text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+    return "\"" + escaped + "\""
+}
+
+// Reading JSON text
+
+// The value in the text, or an error that says where the text is wrong.
+pub fn parse(text: str): Value ! str {
+    let c = text.chars()
+    var i = 0
+    var stack: [Value] = []
+    var pending: [str] = []      // for each open object, the key waiting for its value
+    var wants_key: [bool] = []
+    var result = null()
+    var finished = false
+
+    while i < c.length {
+        let ch = c[i]
+        var value = null()
+        var has_value = false
+
+        if ch == " " or ch == "\n" or ch == "\r" or ch == "\t" or ch == "," or ch == ":" {
+            i = i + 1
+        } else if finished {
+            return error("extra text at position {i}")
+        } else if ch == "\{" or ch == "[" {
+            if ch == "\{" {
+                stack.add(object())
+            } else {
+                stack.add(array())
+            }
+            pending.add("")
+            wants_key.add(ch == "\{")
+            i = i + 1
+        } else if ch == "\}" or ch == "]" {
+            if stack.length == 0 {
+                return error("unexpected '{ch}' at position {i}")
+            }
+            let open_kind = stack[stack.length - 1].kind
+            if (ch == "\}") != (open_kind == "object") {
+                return error("'{ch}' does not close this {open_kind} (position {i})")
+            }
+            if ch == "\}" and !wants_key[stack.length - 1] {
+                return error("the key '{pending[stack.length - 1]}' has no value (position {i})")
+            }
+            value = stack.remove(stack.length - 1)
+            pending.remove(pending.length - 1)
+            wants_key.remove(wants_key.length - 1)
+            has_value = true
+            i = i + 1
+        } else if ch == "\"" {
+            var out = ""
+            i = i + 1
+            var closed = false
+            while i < c.length and !closed {
+                let s = c[i]
+                if s == "\"" {
+                    closed = true
+                } else if s == "\\" and i + 1 < c.length {
+                    i = i + 1
+                    let e = c[i]
+                    if e == "n" {
+                        out = out + "\n"
+                    } else if e == "t" {
+                        out = out + "\t"
+                    } else if e == "r" {
+                        out = out + "\r"
+                    } else if e == "b" or e == "f" {
+                        out = out + ""
+                    } else if e == "u" and i + 4 < c.length {
+                        out = out + char_of(hex(c[i + 1] + c[i + 2] + c[i + 3] + c[i + 4]))
+                        i = i + 4
+                    } else {
+                        out = out + e
+                    }
+                } else {
+                    out = out + s
+                }
+                i = i + 1
+            }
+            if !closed {
+                return error("text without a closing quote")
+            }
+            let top = stack.length - 1
+            if top >= 0 and wants_key[top] {
+                pending[top] = out
+                wants_key[top] = false
+            } else {
+                value = str(out)
+                has_value = true
+            }
+        } else if ch == "-" or "0123456789".has(ch) {
+            var digits = ""
+            while i < c.length and "-+.eE0123456789".has(c[i]) {
+                digits = digits + c[i]
+                i = i + 1
+            }
+            let whole = digits.split(".")[0].split("e")[0].split("E")[0]
+            value = num(whole.to_int() catch 0)
+            value.text = digits
+            has_value = true
+        } else {
+            let word_start = i
+            var word = ""
+            while i < c.length and "abcdefghijklmnopqrstuvwxyz".has(c[i]) {
+                word = word + c[i]
+                i = i + 1
+            }
+            if word == "true" {
+                value = boolean(true)
+            } else if word == "false" {
+                value = boolean(false)
+            } else if word == "null" {
+                value = null()
+            } else {
+                return error("unexpected '{ch}' at position {word_start}")
+            }
+            has_value = true
+        }
+
+        if has_value {
+            let top = stack.length - 1
+            if top < 0 {
+                result = value
+                finished = true
+            } else if stack[top].kind == "array" {
+                stack[top].items.add(value)
+            } else {
+                if wants_key[top] {
+                    return error("expected a key in quotes before position {i}")
+                }
+                stack[top].fields[pending[top]] = value
+                wants_key[top] = true
+            }
+        }
+    }
+    if stack.length > 0 {
+        return error("the text ended before closing all brackets")
+    }
+    if !finished {
+        return error("there is no value in the text")
+    }
+    return result
+}

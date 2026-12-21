@@ -1,0 +1,25 @@
+// std/time: the clock.
+//
+//   import "std/time"
+//
+//   let start = time.now()
+//   time.sleep(500)
+//   print("took {time.since(start)} ms")
+
+// Milliseconds since 1970-01-01, in UTC.
+pub extern fn now(): int
+
+// Waits this many milliseconds.
+pub extern fn sleep(milliseconds: int)
+
+extern fn format_utc(milliseconds: int): str
+
+// Milliseconds since a time from now().
+pub fn since(start: int): int {
+    return now() - start
+}
+
+// "2026-12-21 13:45:10", in UTC.
+pub fn format(milliseconds: int): str {
+    return format_utc(milliseconds)
+}

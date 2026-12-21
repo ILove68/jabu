@@ -1,0 +1,400 @@
+/* std/http: TCP sockets for the server, and curl for requests to other servers.
+ * The HTTP itself (reading requests, routes, responses) is written in Jabu, in std/http.jabu. */
+
+#ifndef _WIN32
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+#include <ctype.h>
+
+JABU_STD_ERRORS(http)
+
+#define JABU_MAX_HEADER (64 * 1024)
+#define JABU_MAX_BODY (10 * 1024 * 1024)
+
+typedef struct {
+    uint16_t family;
+    uint16_t port;
+    uint32_t address;
+    uint8_t zero[8];
+} JabuAddress;
+
+static uint16_t jabu_port_order(uint16_t port) {
+    return (uint16_t)((port >> 8) | (port << 8));
+}
+
+#ifdef _WIN32
+/* Windows sockets, loaded when the server starts, so programs need no extra library to build. */
+typedef uintptr_t JabuSocket;
+#define JABU_BAD_SOCKET ((JabuSocket)~(uintptr_t)0)
+void *LoadLibraryA(const char *name);
+typedef void (*JabuProc)(void);
+JabuProc GetProcAddress(void *library, const char *name);
+static int (*jabu_wsa_startup)(unsigned short, void *);
+static JabuSocket (*jabu_socket)(int, int, int);
+static int (*jabu_setsockopt)(JabuSocket, int, int, const char *, int);
+static int (*jabu_bind)(JabuSocket, const void *, int);
+static int (*jabu_listen)(JabuSocket, int);
+static JabuSocket (*jabu_accept)(JabuSocket, void *, int *);
+static int (*jabu_recv)(JabuSocket, char *, int, int);
+static int (*jabu_send)(JabuSocket, const char *, int, int);
+static int (*jabu_closesocket)(JabuSocket);
+
+static bool jabu_load_sockets(void) {
+    if (jabu_socket != NULL) return true;
+    void *library = LoadLibraryA("ws2_32.dll");
+    if (library == NULL) return false;
+    jabu_wsa_startup = (int (*)(unsigned short, void *))GetProcAddress(library, "WSAStartup");
+    jabu_socket = (JabuSocket (*)(int, int, int))GetProcAddress(library, "socket");
+    jabu_setsockopt = (int (*)(JabuSocket, int, int, const char *, int))GetProcAddress(library, "setsockopt");
+    jabu_bind = (int (*)(JabuSocket, const void *, int))GetProcAddress(library, "bind");
+    jabu_listen = (int (*)(JabuSocket, int))GetProcAddress(library, "listen");
+    jabu_accept = (JabuSocket (*)(JabuSocket, void *, int *))GetProcAddress(library, "accept");
+    jabu_recv = (int (*)(JabuSocket, char *, int, int))GetProcAddress(library, "recv");
+    jabu_send = (int (*)(JabuSocket, const char *, int, int))GetProcAddress(library, "send");
+    jabu_closesocket = (int (*)(JabuSocket))GetProcAddress(library, "closesocket");
+    if (jabu_wsa_startup == NULL || jabu_socket == NULL || jabu_closesocket == NULL) return false;
+    char data[512];
+    return jabu_wsa_startup(0x0202, data) == 0;
+}
+#define JABU_SOL_SOCKET 0xffff
+#define JABU_SO_REUSEADDR 4
+#define JABU_SO_RCVTIMEO 0x1006
+#define JABU_SEND_FLAGS 0
+#else
+typedef int JabuSocket;
+#define JABU_BAD_SOCKET (-1)
+static bool jabu_load_sockets(void) { return true; }
+#define jabu_socket socket
+#define jabu_setsockopt setsockopt
+#define jabu_bind(s, a, l) bind(s, (const struct sockaddr *)(a), (socklen_t)(l))
+#define jabu_listen listen
+#define jabu_accept(s, a, l) accept(s, NULL, NULL)
+#define jabu_recv(s, b, n, f) (int)recv(s, b, (size_t)(n), f)
+#define jabu_send(s, b, n, f) (int)send(s, b, (size_t)(n), f)
+#define jabu_closesocket close
+#define JABU_SOL_SOCKET SOL_SOCKET
+#define JABU_SO_REUSEADDR SO_REUSEADDR
+#define JABU_SO_RCVTIMEO SO_RCVTIMEO
+#define JABU_SEND_FLAGS MSG_NOSIGNAL
+#endif
+
+static int64_t jabu_std__http__listen_raw(int64_t port) {
+    jabu_std_ok();
+    if (!jabu_load_sockets()) {
+        jabu_std_fail("could not start the network");
+        return -1;
+    }
+    JabuSocket server = jabu_socket(2, 1, 6);
+    if (server == JABU_BAD_SOCKET) {
+        jabu_std_fail("could not create a socket");
+        return -1;
+    }
+    int yes = 1;
+    jabu_setsockopt(server, JABU_SOL_SOCKET, JABU_SO_REUSEADDR, (const char *)&yes, sizeof(yes));
+    JabuAddress address;
+    memset(&address, 0, sizeof(address));
+    address.family = 2;
+    address.port = jabu_port_order((uint16_t)port);
+    if (jabu_bind(server, &address, sizeof(address)) != 0 || jabu_listen(server, 64) != 0) {
+        jabu_closesocket(server);
+        jabu_std_fail(jabu_concat_n(3, "could not use port ", jabu_int_str(port), " (is something else using it?)"));
+        return -1;
+    }
+    return (int64_t)server;
+}
+
+static int64_t jabu_std__http__accept_raw(int64_t server) {
+    jabu_std_ok();
+    /* A server waits here, so what it printed shows up now (Docker and Discloud logs). */
+    fflush(stdout);
+    JabuSocket client = jabu_accept((JabuSocket)server, NULL, NULL);
+    if (client == JABU_BAD_SOCKET) {
+        jabu_std_fail("could not accept a connection");
+        return -1;
+    }
+#ifdef _WIN32
+    unsigned long timeout = 15000;
+    jabu_setsockopt(client, JABU_SOL_SOCKET, JABU_SO_RCVTIMEO, (const char *)&timeout, sizeof(timeout));
+#else
+    struct timeval timeout = { 15, 0 };
+    jabu_setsockopt(client, JABU_SOL_SOCKET, JABU_SO_RCVTIMEO, (const char *)&timeout, sizeof(timeout));
+#endif
+    return (int64_t)client;
+}
+
+static const char *jabu_find_header_end(const char *data, size_t length) {
+    for (size_t i = 0; i + 3 < length; i++) {
+        if (data[i] == '\r' && data[i + 1] == '\n' && data[i + 2] == '\r' && data[i + 3] == '\n') return data + i + 4;
+    }
+    return NULL;
+}
+
+static size_t jabu_content_length(const char *headers, size_t length) {
+    for (size_t i = 0; i + 16 < length; i++) {
+        if (headers[i] != '\n') continue;
+        const char *name = "content-length:";
+        size_t j = 0;
+        while (name[j] != '\0' && (char)tolower((unsigned char)headers[i + 1 + j]) == name[j]) j++;
+        if (name[j] == '\0') return (size_t)strtoull(headers + i + 1 + j, NULL, 10);
+    }
+    return 0;
+}
+
+/* The whole request: the lines, an empty line and the body. */
+static const char *jabu_std__http__read_raw(int64_t client) {
+    jabu_std_ok();
+    size_t capacity = 8192;
+    size_t length = 0;
+    char *data = jabu_alloc(capacity);
+    const char *body = NULL;
+    size_t wanted = 0;
+    for (;;) {
+        if (body != NULL && length >= (size_t)(body - data) + wanted) break;
+        if (length + 4096 + 1 > capacity) {
+            size_t offset = body != NULL ? (size_t)(body - data) : 0;
+            capacity *= 2;
+            data = jabu_gc_realloc(data, capacity);
+            if (body != NULL) body = data + offset;
+        }
+        int read = jabu_recv((JabuSocket)client, data + length, 4096, 0);
+        if (read <= 0) break;
+        length += (size_t)read;
+        if (body == NULL) {
+            body = jabu_find_header_end(data, length);
+            if (body == NULL && length > JABU_MAX_HEADER) {
+                jabu_std_fail("request headers too big");
+                return "";
+            }
+            if (body != NULL) {
+                wanted = jabu_content_length(data, (size_t)(body - data));
+                if (wanted > JABU_MAX_BODY) {
+                    jabu_std_fail("request body too big");
+                    return "";
+                }
+            }
+        }
+    }
+    if (body == NULL) {
+        jabu_std_fail("incomplete request");
+        return "";
+    }
+    data[length] = '\0';
+    return data;
+}
+
+static void jabu_std__http__write_raw(int64_t client, const char *data) {
+    jabu_std_ok();
+    size_t length = strlen(data);
+    size_t sent = 0;
+    while (sent < length) {
+        size_t chunk = length - sent > 1 << 20 ? 1 << 20 : length - sent;
+        int wrote = jabu_send((JabuSocket)client, data + sent, (int)chunk, JABU_SEND_FLAGS);
+        if (wrote <= 0) {
+            jabu_std_fail("the connection was closed");
+            return;
+        }
+        sent += (size_t)wrote;
+    }
+}
+
+static void jabu_std__http__close_raw(int64_t client) {
+    jabu_closesocket((JabuSocket)client);
+}
+
+static int64_t jabu_std__http__byte_length(const char *text) {
+    return (int64_t)strlen(text);
+}
+
+static int jabu_hex_value(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+/* "a%20b+c" is "a b c". */
+static const char *jabu_std__http__url_decode(const char *text) {
+    char *result = jabu_alloc(strlen(text) + 1);
+    char *out = result;
+    for (const char *p = text; *p != '\0'; p++) {
+        if (*p == '+') {
+            *out++ = ' ';
+        } else if (*p == '%' && jabu_hex_value(p[1]) >= 0 && jabu_hex_value(p[2]) >= 0) {
+            *out++ = (char)(jabu_hex_value(p[1]) * 16 + jabu_hex_value(p[2]));
+            p += 2;
+        } else {
+            *out++ = *p;
+        }
+    }
+    *out = '\0';
+    return result;
+}
+
+static const char *jabu_std__http__url_encode(const char *text) {
+    char *result = jabu_alloc(strlen(text) * 3 + 1);
+    char *out = result;
+    for (const unsigned char *p = (const unsigned char *)text; *p != '\0'; p++) {
+        if (isalnum(*p) || *p == '-' || *p == '_' || *p == '.' || *p == '~') {
+            *out++ = (char)*p;
+        } else {
+            out += sprintf(out, "%%%02X", *p);
+        }
+    }
+    *out = '\0';
+    return result;
+}
+
+/* Requests to other servers go through curl, which comes with Windows 10+ and Linux and does HTTPS. */
+#ifdef _WIN32
+#ifdef __TINYC__
+intptr_t _spawnvp(int mode, const char *command, const char *const *args);
+int _getpid(void);
+#else
+#include <process.h>
+#endif
+#define jabu_getpid _getpid
+#else
+#define jabu_getpid getpid
+#endif
+
+static int jabu_run(const char **args) {
+#ifdef _WIN32
+    const char *quoted[64];
+    int count = 0;
+    for (; args[count] != NULL && count < 63; count++) {
+        bool space = strpbrk(args[count], " \t\"") != NULL;
+        if (!space) {
+            quoted[count] = args[count];
+            continue;
+        }
+        size_t length = strlen(args[count]);
+        char *copy = jabu_alloc(length * 2 + 3);
+        char *out = copy;
+        *out++ = '"';
+        for (const char *p = args[count]; *p != '\0'; p++) {
+            if (*p == '"') *out++ = '\\';
+            *out++ = *p;
+        }
+        *out++ = '"';
+        *out = '\0';
+        quoted[count] = copy;
+    }
+    quoted[count] = NULL;
+    return (int)_spawnvp(0, args[0], quoted);
+#else
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        execvp(args[0], (char *const *)args);
+        _exit(127);
+    }
+    int status = 0;
+    if (waitpid(pid, &status, 0) < 0) return -1;
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+#endif
+}
+
+static const char *jabu_temp_path(const char *what) {
+    static int counter = 0;
+#ifdef _WIN32
+    const char *folder = getenv("TEMP");
+    if (folder == NULL) folder = ".";
+    const char *separator = "\\";
+#else
+    const char *folder = "/tmp";
+    const char *separator = "/";
+#endif
+    char name[96];
+    snprintf(name, sizeof(name), "jabu-%d-%d-%s", (int)jabu_getpid(), counter++, what);
+    return jabu_concat_n(3, folder, separator, name);
+}
+
+static const char *jabu_read_file(const char *path) {
+    FILE *file = fopen(path, "rb");
+    if (file == NULL) return "";
+    size_t capacity = 4096;
+    size_t length = 0;
+    char *text = jabu_alloc(capacity);
+    size_t read;
+    while ((read = fread(text + length, 1, capacity - length - 1, file)) > 0) {
+        length += read;
+        if (length + 1 >= capacity) {
+            capacity *= 2;
+            text = jabu_gc_realloc(text, capacity);
+        }
+    }
+    fclose(file);
+    text[length] = '\0';
+    return text;
+}
+
+/* Gives back "status\nbody". headers has one "Name: value" per line. */
+static const char *jabu_std__http__fetch_raw(const char *method, const char *url, const char *headers, const char *body) {
+    jabu_std_ok();
+    const char *head_file = jabu_temp_path("head");
+    const char *out_file = jabu_temp_path("out");
+    const char *body_file = NULL;
+    const char *args[64];
+    int count = 0;
+    args[count++] = "curl";
+    args[count++] = "-s";
+    args[count++] = "-L";
+    args[count++] = "--max-time";
+    args[count++] = "30";
+    args[count++] = "-X";
+    args[count++] = method;
+    args[count++] = "-D";
+    args[count++] = head_file;
+    args[count++] = "-o";
+    args[count++] = out_file;
+    if (body[0] != '\0') {
+        body_file = jabu_temp_path("body");
+        FILE *file = fopen(body_file, "wb");
+        if (file != NULL) {
+            fwrite(body, 1, strlen(body), file);
+            fclose(file);
+        }
+        args[count++] = "--data-binary";
+        args[count++] = jabu_concat("@", body_file);
+    }
+    const char *p = headers;
+    while (*p != '\0' && count < 58) {
+        const char *end = strchr(p, '\n');
+        size_t length = end != NULL ? (size_t)(end - p) : strlen(p);
+        if (length > 0) {
+            args[count++] = "-H";
+            args[count++] = jabu_str_part(p, length);
+        }
+        if (end == NULL) break;
+        p = end + 1;
+    }
+    args[count++] = url;
+    args[count] = NULL;
+
+    int status = jabu_run(args);
+    const char *head = jabu_read_file(head_file);
+    const char *out = jabu_read_file(out_file);
+    remove(head_file);
+    remove(out_file);
+    if (body_file != NULL) remove(body_file);
+    if (status != 0) {
+        jabu_std_fail(status < 0 ? "could not run curl" : jabu_concat("could not reach ", url));
+        return "";
+    }
+
+    /* The status of the last response (after redirects): "HTTP/1.1 200 OK" */
+    const char *code = "0";
+    for (const char *line = head; line != NULL && *line != '\0';) {
+        if (strncmp(line, "HTTP/", 5) == 0) {
+            const char *space = strchr(line, ' ');
+            if (space != NULL) code = jabu_str_part(space + 1, 3);
+        }
+        line = strchr(line, '\n');
+        if (line != NULL) line++;
+    }
+    return jabu_concat_n(3, code, "\n", out);
+}

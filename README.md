@@ -129,18 +129,43 @@ Veja a lista e como publicar o seu em [jabulang/packages](https://github.com/jab
 | Erros | `fn dividir(a: int, b: int): int ! str`, `return error("...")`, `dividir(1, 0)?`, `catch` |
 | Operadores | `+ - * / %`, `== != < <= > >=`, `and`, `or`, `!` |
 | Memória | liberada sozinha por um coletor de lixo, como no Go |
-| Texto | `"Olá, {nome}!"`, `+`, `.length`, `.upper()`, `.lower()`, `.trim()`, `.has()`, e `\n`, `\"`, `\e` |
+| Texto | `"Olá, {nome}!"`, `.split()`, `.replace()`, `.slice()`, `.index_of()`, `.to_int()`, `.join()` e mais |
 | Entrada e saída | `print(x)` e `input("pergunta")` |
-| Módulos | `import math`, `import "lib/math" as m`, `math.dobro(2)`, e `pub fn` para exportar |
+| Módulos | `import math`, `import lib/math as m`, `math.dobro(2)`, e `pub fn` para exportar |
 | Pacotes | `jabu install nome`, `import nome`, e um `jabu.json` com as dependências |
+| Arquivos | `import std/fs`, `fs.read("a.txt")?`, `fs.write(...)`, `fs.list("pasta")` |
+| JSON | `import std/json`, `json.parse(texto)?`, `json.encode(valor)` |
+| Web | `import std/http`, servidor com rotas e `http.fetch` para chamar APIs |
+| Tempo e ambiente | `std/time` (`now`, `sleep`, `format`) e `std/env` (`get`, `args`) |
 
-Veja mais em [examples](examples).
+## Uma API em Jabu
+
+```
+import std/http
+
+fn ola(req: http.Request): http.Response {
+    let nome = req.params["nome"]
+    return http.json(200, "\{\"oi\": \"{nome}\"\}")
+}
+
+fn main() {
+    http.serve(8080, [http.get("/ola/:nome", ola)]) catch e {
+        print(e)
+    }
+}
+```
+
+## Documentação
+
+Tudo sobre a linguagem e a biblioteca padrão, com exemplos, está em [docs](docs/README.md).
+Veja também os programas em [examples](examples).
 
 ## Desenvolvimento
 
 ```
 make debug   # compila com checagens de memória
 make test    # roda os testes
+python3 tools/check_docs.py   # confere os exemplos da documentação
 ```
 
 ## Comunidade

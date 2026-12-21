@@ -1,0 +1,90 @@
+// std/fs: files and folders.
+//
+//   import "std/fs"
+//
+//   fs.write("nota.txt", "olá")?
+//   let texto = fs.read("nota.txt")?
+//   fs.make_folder("data/fotos")?
+//   for name in fs.list("data")? { print(name) }
+
+extern fn read_raw(path: str): str
+extern fn write_raw(path: str, text: str)
+extern fn append_raw(path: str, text: str)
+extern fn remove_raw(path: str)
+extern fn make_folder_raw(path: str)
+extern fn list_raw(path: str): str
+extern fn failed(): bool
+extern fn error_text(): str
+
+// The whole file as text.
+pub fn read(path: str): str ! str {
+    let text = read_raw(path)
+    if failed() {
+        return error(error_text())
+    }
+    return text
+}
+
+// Writes the text, replacing what the file had. Creates the file if needed.
+pub fn write(path: str, text: str): ! str {
+    write_raw(path, text)
+    if failed() {
+        return error(error_text())
+    }
+}
+
+// Adds the text at the end of the file.
+pub fn append(path: str, text: str): ! str {
+    append_raw(path, text)
+    if failed() {
+        return error(error_text())
+    }
+}
+
+pub fn remove(path: str): ! str {
+    remove_raw(path)
+    if failed() {
+        return error(error_text())
+    }
+}
+
+// Creates the folder and every folder above it that is missing. Fine if it already exists.
+pub fn make_folder(path: str): ! str {
+    make_folder_raw(path)
+    if failed() {
+        return error(error_text())
+    }
+}
+
+// The names of the files and folders inside a folder, in alphabetical order.
+pub fn list(path: str): [str] ! str {
+    let text = list_raw(path)
+    if failed() {
+        return error(error_text())
+    }
+    var names: [str] = []
+    for name in text.split("\n") {
+        if name != "" {
+            names.add(name)
+        }
+    }
+    // insertion sort: folders are small, and the order is the same on every system
+    var i = 1
+    while i < names.length {
+        let current = names[i]
+        var j = i - 1
+        while j >= 0 and names[j] > current {
+            names[j + 1] = names[j]
+            j = j - 1
+        }
+        names[j + 1] = current
+        i = i + 1
+    }
+    return names
+}
+
+// True if there is a file or folder at the path.
+pub extern fn exists(path: str): bool
+
+// True if the path is a folder.
+pub extern fn is_folder(path: str): bool

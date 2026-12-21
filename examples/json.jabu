@@ -1,0 +1,39 @@
+// Building and reading JSON with std/json.
+import "std/json"
+
+fn main() {
+    var user = json.object()
+    user = json.set(user, "nome", json.str("Ana"))
+    user = json.set(user, "idade", json.num(20))
+    user = json.set(user, "admin", json.boolean(false))
+
+    var tags = json.array()
+    tags = json.push(tags, json.str("jabu"))
+    tags = json.push(tags, json.str("dev"))
+    user = json.set(user, "tags", tags)
+
+    print(json.encode(user))
+    read_example()
+    // {"nome":"Ana","idade":20,"admin":false,"tags":["jabu","dev"]}
+}
+
+fn read_example() {
+    let texto = "\{\"nome\": \"Bia\", \"idade\": 25, \"cidade\": \{\"nome\": \"Recife\"\}\}"
+
+    let dados = json.parse(texto) catch e {
+        print("JSON inválido: {e}")
+        return
+    }
+
+    let nome = json.text(dados, "nome") ?? "sem nome"
+    let idade = json.int(dados, "idade") ?? 0
+    print("{nome} tem {idade} anos")
+
+    if let cidade = json.get(dados, "cidade") {
+        print("mora em {json.text(cidade, "nome") ?? "?"}")
+    }
+
+    for chave in json.keys(dados) {
+        print(chave)
+    }
+}
