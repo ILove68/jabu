@@ -235,6 +235,79 @@ static int build(const Program *program, const char *path, char *binary, size_t 
     return 1;
 }
 
+#define INSTALL_SH "https://jabu.vinipires.dev/install.sh"
+#define INSTALL_PS1 "https://jabu.vinipires.dev/install.ps1"
+
+static void print_install_command(void) {
+#ifdef _WIN32
+    fprintf(stderr, "  irm " INSTALL_PS1 " | iex\n");
+#else
+    fprintf(stderr, "  curl -fsSL " INSTALL_SH " | sh\n");
+#endif
+}
+
+static char *last_separator(char *path) {
+    char *last = NULL;
+    for (char *p = path; *p != '\0'; p++) {
+        if (*p == '/' || *p == '\\') last = p;
+    }
+    return last;
+}
+
+static int set_variable(const char *name, const char *value) {
+#ifdef _WIN32
+    return _putenv_s(name, value) == 0;
+#else
+    return setenv(name, value, 1) == 0;
+#endif
+}
+
+/* Updates Jabu by running the installer again over the folder it was installed in. */
+static int update(void) {
+    char folder[512];
+    if (!own_folder(folder, sizeof(folder))) {
+        fprintf(stderr, "error: could not find where Jabu is installed\n");
+        return 1;
+    }
+
+    /* The installer puts jabu in <install>/bin, and <install> is ~/.jabu unless JABU_INSTALL says otherwise. */
+    char *bin = last_separator(folder);
+    int installed = bin != NULL && strcmp(bin + 1, "bin") == 0;
+    if (installed) {
+        *bin = '\0';
+        char *name = last_separator(folder);
+        installed = getenv("JABU_INSTALL") != NULL || (name != NULL && strcmp(name + 1, ".jabu") == 0);
+    }
+    if (!installed) {
+        fprintf(stderr, "error: this Jabu was not installed with the installer, so it can't update itself\n\n");
+        fprintf(stderr, "Install it with:\n");
+        print_install_command();
+        return 1;
+    }
+
+    if (!set_variable("JABU_INSTALL", folder) || !set_variable("JABU_CURRENT", JABU_VERSION)) {
+        fprintf(stderr, "error: could not prepare the update\n");
+        return 1;
+    }
+
+#ifdef _WIN32
+    char *const args[] = { "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                           "irm " INSTALL_PS1 " | iex", NULL };
+#else
+    char *const args[] = { "sh", "-c",
+                           "command -v curl >/dev/null 2>&1 || { echo 'error: curl is needed to update Jabu' >&2; exit 1; }; "
+                           "script=$(curl -fsSL " INSTALL_SH ") || { echo 'error: could not download the installer' >&2; exit 1; }; "
+                           "printf '%s\\n' \"$script\" | sh",
+                           NULL };
+#endif
+    int status = run_process(args);
+    if (status != 0) {
+        fprintf(stderr, "error: the update failed\n");
+        return 1;
+    }
+    return 0;
+}
+
 static void usage(void) {
     fprintf(stderr,
         "usage: jabu <command> <file>\n"
@@ -245,13 +318,18 @@ static void usage(void) {
         "  c       show the generated C code\n"
         "  ast     show the syntax tree\n"
         "  tokens  show the tokens\n"
-        "  version show the Jabu version\n");
+        "  version show the Jabu version\n"
+        "  update  update Jabu to the latest version\n");
 }
 
 int main(int argc, char **argv) {
     if (argc == 2 && (strcmp(argv[1], "version") == 0 || strcmp(argv[1], "--version") == 0)) {
         printf("jabu %s\n", JABU_VERSION);
         return 0;
+    }
+
+    if (argc == 2 && strcmp(argv[1], "update") == 0) {
+        return update();
     }
 
     if (argc < 3) {

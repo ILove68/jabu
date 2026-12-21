@@ -66,6 +66,8 @@ curl -fsSL https://jabu.vinipires.dev/install.sh | sh
 
 Needs a C compiler such as `gcc` (`sudo apt install build-essential`).
 
+To update later, run `jabu update`.
+
 ### Without the installer
 
 Download the file for your system from [Releases](https://github.com/jabulang/jabu/releases), or build from source:
@@ -84,6 +86,7 @@ jabu run hello.jabu     # build and run
 jabu build hello.jabu   # create the executable in build/hello
 jabu c hello.jabu       # show the generated C code
 jabu version            # show the version
+jabu update             # update Jabu
 ```
 
 ## What works today
