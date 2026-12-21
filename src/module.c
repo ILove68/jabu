@@ -3,7 +3,9 @@
 #endif
 
 #include "module.h"
+#include "package.h"
 #include "parser.h"
+#include "system.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,24 +36,6 @@ static void error(const Module *module, int line, const char *format, const char
     fprintf(stderr, "\n");
 }
 #pragma GCC diagnostic pop
-
-static char *read_file(const char *path) {
-    FILE *file = fopen(path, "rb");
-    if (file == NULL) return NULL;
-
-    fseek(file, 0, SEEK_END);
-    long size = ftell(file);
-    rewind(file);
-
-    char *source = malloc((size_t)size + 1);
-    if (source != NULL) {
-        size_t read = fread(source, 1, (size_t)size, file);
-        source[read] = '\0';
-    }
-
-    fclose(file);
-    return source;
-}
 
 static char *copy_text(const char *start, size_t length) {
     char *text = malloc(length + 1);
@@ -125,7 +109,28 @@ static void load_imports(int index) {
         char *path = import_path(module, import->path);
         char *full = path != NULL ? full_path(path) : NULL;
         if (full == NULL) {
-            error(module, import->path.line, "could not find module '%s' (looked for %s)", name, path != NULL ? path : "?");
+            /* Not a file next to this one: maybe a package in jabu_modules. */
+            char folder[1024];
+            snprintf(folder, sizeof(folder), "%s", module->full);
+            char *last = NULL;
+            for (char *p = folder; *p != '\0'; p++) {
+                if (*p == '/' || *p == '\\') last = p;
+            }
+            if (last != NULL) *last = '\0';
+            char *package = package_import_path(folder, import->path.start, import->path.length);
+            if (package != NULL) {
+                full = full_path(package);
+                if (full != NULL) {
+                    free(path);
+                    path = package;
+                } else {
+                    free(package);
+                }
+            }
+        }
+        if (full == NULL) {
+            error(module, import->path.line, "could not find module '%s': there is no %s and no package with that name in jabu_modules",
+                  name, path != NULL ? path : "?");
             free(path);
             continue;
         }

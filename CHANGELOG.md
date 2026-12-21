@@ -3,6 +3,20 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org). Before 1.0, any version may change the language.
 
+## [0.6.0] - 2026-12-21
+
+### Added
+
+- Packages. `jabu install name` downloads a package from [jabulang/packages](https://github.com/jabulang/packages)
+  into `jabu_modules/` and saves it in `jabu.json`; `jabu install` alone installs everything in `jabu.json`,
+  and `jabu remove name` removes one. Packages bring their own dependencies, and two packages that need
+  different versions of the same one give a clear error before anything is changed.
+- Downloads are kept in `~/.jabu/cache`, so installing the same version again needs no internet.
+- `import name` finds packages in `jabu_modules`, and `import "name/file"` a file inside one.
+- `jabu init` creates `jabu.json`, `main.jabu` and `.gitignore`.
+- `jabu check file` looks for errors without building, and works for libraries without `main`.
+- `jabu build` and `jabu check` say how long they took.
+
 ## [0.5.1] - 2026-12-21
 
 ### Changed
@@ -89,6 +103,7 @@ First public version.
 
 - Texts created while the program runs are only freed when it ends.
 
+[0.6.0]: https://github.com/jabulang/jabu/releases/tag/v0.6.0
 [0.5.1]: https://github.com/jabulang/jabu/releases/tag/v0.5.1
 [0.5.0]: https://github.com/jabulang/jabu/releases/tag/v0.5.0
 [0.4.3]: https://github.com/jabulang/jabu/releases/tag/v0.4.3

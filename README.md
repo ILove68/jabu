@@ -84,10 +84,23 @@ sudo make install
 ```
 jabu run hello.jabu     # compila e roda
 jabu build hello.jabu   # cria o executável em build/hello
+jabu check hello.jabu   # procura erros sem compilar
 jabu c hello.jabu       # mostra o código C gerado
 jabu version            # mostra a versão
 jabu update             # atualiza a Jabu
 ```
+
+## Pacotes
+
+```
+jabu init               # cria jabu.json, main.jabu e .gitignore
+jabu install discord    # instala um pacote e salva no jabu.json
+jabu install            # instala tudo que está no jabu.json
+jabu remove discord     # remove um pacote
+```
+
+Os pacotes ficam em `jabu_modules/` e são usados com `import discord`.
+Veja a lista e como publicar o seu em [jabulang/packages](https://github.com/jabulang/packages).
 
 ## O que já existe
 
@@ -103,6 +116,7 @@ jabu update             # atualiza a Jabu
 | Texto | `"Olá, {nome}!"`, `+`, `.length`, `.upper()`, `.lower()`, `.trim()`, `.has()` |
 | Entrada e saída | `print(x)` e `input("pergunta")` |
 | Módulos | `import math`, `import "lib/math" as m`, `math.dobro(2)`, e `pub fn` para exportar |
+| Pacotes | `jabu install nome`, `import nome`, e um `jabu.json` com as dependências |
 
 Veja mais em [examples](examples).
 

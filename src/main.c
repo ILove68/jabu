@@ -2,55 +2,25 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
-#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <sys/types.h>
 
 #ifdef _WIN32
-#include <direct.h>
-#include <process.h>
 #include <windows.h>
-#define EXE_SUFFIX ".exe"
-#define PATH_SEPARATOR ';'
-#define DIR_SEPARATOR "\\"
-#else
-#include <sys/wait.h>
-#include <unistd.h>
-#define EXE_SUFFIX ""
-#define PATH_SEPARATOR ':'
-#define DIR_SEPARATOR "/"
 #endif
 
 #include "arena.h"
 #include "codegen.h"
 #include "lexer.h"
 #include "module.h"
+#include "package.h"
+#include "system.h"
 #include "parser.h"
 
 #ifndef JABU_VERSION
 #define JABU_VERSION "dev"
 #endif
-
-static char *read_file(const char *path) {
-    FILE *file = fopen(path, "rb");
-    if (file == NULL) return NULL;
-
-    fseek(file, 0, SEEK_END);
-    long size = ftell(file);
-    rewind(file);
-
-    char *source = malloc((size_t)size + 1);
-    if (source != NULL) {
-        size_t read = fread(source, 1, (size_t)size, file);
-        source[read] = '\0';
-    }
-
-    fclose(file);
-    return source;
-}
 
 static void print_tokens(const char *source) {
     Lexer lexer;
@@ -61,98 +31,6 @@ static void print_tokens(const char *source) {
         token = lexer_next(&lexer);
         printf("%3d  %-14s %.*s\n", token.line, token_kind_name(token.kind), token.length, token.start);
     } while (token.kind != TOKEN_EOF);
-}
-
-#ifdef _WIN32
-static int run_process(char *const args[]) {
-    char *quoted[16];
-    char buffers[16][600];
-    int count = 0;
-    for (; args[count] != NULL && count < 15; count++) {
-        if (strchr(args[count], ' ') != NULL) {
-            snprintf(buffers[count], sizeof(buffers[count]), "\"%s\"", args[count]);
-            quoted[count] = buffers[count];
-        } else {
-            quoted[count] = args[count];
-        }
-    }
-    quoted[count] = NULL;
-
-    intptr_t status = _spawnvp(_P_WAIT, args[0], (const char *const *)quoted);
-    if (status == -1) {
-        fprintf(stderr, "error: could not run %s\n", args[0]);
-        return -1;
-    }
-    return (int)status;
-}
-#else
-static int run_process(char *const args[]) {
-    pid_t pid = fork();
-    if (pid < 0) {
-        fprintf(stderr, "error: could not start %s\n", args[0]);
-        return -1;
-    }
-    if (pid == 0) {
-        execvp(args[0], args);
-        fprintf(stderr, "error: could not run %s\n", args[0]);
-        _exit(127);
-    }
-
-    int status;
-    if (waitpid(pid, &status, 0) < 0) return -1;
-    if (WIFEXITED(status)) return WEXITSTATUS(status);
-    return -1;
-}
-#endif
-
-static int make_folder(const char *path) {
-#ifdef _WIN32
-    return _mkdir(path);
-#else
-    return mkdir(path, 0755);
-#endif
-}
-
-static int file_exists(const char *path) {
-    FILE *file = fopen(path, "rb");
-    if (file == NULL) return 0;
-    fclose(file);
-    return 1;
-}
-
-static int find_in_path(const char *name, char *out, size_t size) {
-    const char *path = getenv("PATH");
-    if (path == NULL) return 0;
-
-    while (*path != '\0') {
-        const char *end = strchr(path, PATH_SEPARATOR);
-        size_t length = end != NULL ? (size_t)(end - path) : strlen(path);
-        if (length > 0 && length < 400) {
-            snprintf(out, size, "%.*s" DIR_SEPARATOR "%s" EXE_SUFFIX, (int)length, path, name);
-            if (file_exists(out)) return 1;
-        }
-        if (end == NULL) break;
-        path = end + 1;
-    }
-    return 0;
-}
-
-static int own_folder(char *out, size_t size) {
-#ifdef _WIN32
-    DWORD length = GetModuleFileNameA(NULL, out, (DWORD)size);
-    if (length == 0 || length >= size) return 0;
-#else
-    ssize_t length = readlink("/proc/self/exe", out, size - 1);
-    if (length <= 0) return 0;
-    out[length] = '\0';
-#endif
-    char *last = NULL;
-    for (char *p = out; *p != '\0'; p++) {
-        if (*p == '/' || *p == '\\') last = p;
-    }
-    if (last == NULL) return 0;
-    *last = '\0';
-    return 1;
 }
 
 static int choose_compiler(char *out, size_t size) {
@@ -191,7 +69,7 @@ static void program_name(const char *path, char *name, size_t size) {
 }
 
 static int build(const Program *program, const char *path, char *binary, size_t size) {
-    if (make_folder("build") != 0 && errno != EEXIST) {
+    if (!make_folders("build")) {
         fprintf(stderr, "error: could not create the build folder\n");
         return 0;
     }
@@ -311,19 +189,30 @@ static int update(void) {
 
 static void usage(void) {
     fprintf(stderr,
-        "usage: jabu <command> <file>\n"
+        "usage: jabu <command> [file]\n"
         "\n"
         "commands:\n"
-        "  run     build and run the program\n"
-        "  build   build the program into build/\n"
-        "  c       show the generated C code\n"
-        "  ast     show the syntax tree\n"
-        "  tokens  show the tokens\n"
-        "  version show the Jabu version\n"
-        "  update  update Jabu to the latest version\n");
+        "  run <file>        build and run the program\n"
+        "  build <file>      build the program into build/\n"
+        "  check <file>      look for errors without building\n"
+        "  init              create jabu.json and main.jabu here\n"
+        "  install [name]    install packages (all of jabu.json, or the ones named)\n"
+        "  remove <name>     remove a package\n"
+        "  update            update Jabu to the latest version\n"
+        "  version           show the Jabu version\n"
+        "\n"
+        "  c, ast, tokens    show the generated C, the syntax tree or the tokens of a file\n");
 }
 
+
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    SetConsoleOutputCP(65001);
+#endif
+    if (argc >= 2 && strcmp(argv[1], "install") == 0) return command_install(argc - 2, argv + 2);
+    if (argc == 2 && strcmp(argv[1], "init") == 0) return command_init();
+    if (argc >= 3 && strcmp(argv[1], "remove") == 0) return command_remove(argc - 2, argv + 2);
+
     if (argc == 2 && (strcmp(argv[1], "version") == 0 || strcmp(argv[1], "--version") == 0)) {
         printf("jabu %s\n", JABU_VERSION);
         return 0;
@@ -342,7 +231,7 @@ int main(int argc, char **argv) {
     const char *path = argv[2];
 
     if (strcmp(command, "run") != 0 && strcmp(command, "build") != 0 && strcmp(command, "c") != 0 &&
-        strcmp(command, "ast") != 0 && strcmp(command, "tokens") != 0) {
+        strcmp(command, "ast") != 0 && strcmp(command, "tokens") != 0 && strcmp(command, "check") != 0) {
         fprintf(stderr, "error: unknown command '%s'\n\n", command);
         usage();
         return 1;
@@ -359,13 +248,19 @@ int main(int argc, char **argv) {
         return 0;
     }
 
+    double start = now_seconds();
     Arena arena;
     arena_init(&arena);
     Program program;
     int status = 1;
 
     if (load_program(path, &arena, &program)) {
-        if (strcmp(command, "ast") == 0) {
+        char took[32];
+        if (strcmp(command, "check") == 0) {
+            status = codegen_c(&program, path, NULL) ? 0 : 1;
+            format_time(now_seconds() - start, took, sizeof(took));
+            if (status == 0) fprintf(stderr, "No errors in %s (%s)\n", path, took);
+        } else if (strcmp(command, "ast") == 0) {
             ast_print(&program);
             status = 0;
         } else if (strcmp(command, "c") == 0) {
@@ -374,6 +269,10 @@ int main(int argc, char **argv) {
             char binary[256];
             if (build(&program, path, binary, sizeof(binary))) {
                 status = 0;
+                if (strcmp(command, "build") == 0) {
+                    format_time(now_seconds() - start, took, sizeof(took));
+                    fprintf(stderr, "Built %s in %s\n", binary, took);
+                }
                 if (strcmp(command, "run") == 0) {
                     arena_free(&arena);
                     free_modules();

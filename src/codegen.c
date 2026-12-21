@@ -1535,13 +1535,14 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
         if (token_is(fn->name, "main")) main_fn = fn;
     }
 
+    int check_only = out == NULL;
     gen.path = path;
-    if (main_fn == NULL) {
+    if (main_fn == NULL && !check_only) {
         error(&gen, 1, "the program needs a 'fn main()'%s%s", "", "");
         return 0;
     }
-    gen.path = main_fn->path;
-    if (main_fn->param_count > 0 || main_fn->has_return_type) {
+    if (main_fn != NULL) gen.path = main_fn->path;
+    if (main_fn != NULL && (main_fn->param_count > 0 || main_fn->has_return_type)) {
         error(&gen, main_fn->name.line, "'main' takes no values and returns nothing%s%s", "", "");
     }
 
@@ -1561,6 +1562,7 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
     emit_functions(&gen);
     fclose(sink);
     gen.out = out;
+    if (check_only) return !gen.had_error;
     if (gen.had_error) return 0;
 
     for (int i = 0; runtime[i] != NULL; i++) {

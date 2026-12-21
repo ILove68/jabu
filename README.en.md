@@ -84,10 +84,23 @@ sudo make install
 ```
 jabu run hello.jabu     # build and run
 jabu build hello.jabu   # create the executable in build/hello
+jabu check hello.jabu   # look for errors without building
 jabu c hello.jabu       # show the generated C code
 jabu version            # show the version
 jabu update             # update Jabu
 ```
+
+## Packages
+
+```
+jabu init               # create jabu.json, main.jabu and .gitignore
+jabu install discord    # install a package and save it in jabu.json
+jabu install            # install everything in jabu.json
+jabu remove discord     # remove a package
+```
+
+Packages go into `jabu_modules/` and are used with `import discord`.
+See the list and how to publish yours at [jabulang/packages](https://github.com/jabulang/packages).
 
 ## What works today
 
@@ -103,6 +116,7 @@ jabu update             # update Jabu
 | Text | `"Hi, {name}!"`, `+`, `.length`, `.upper()`, `.lower()`, `.trim()`, `.has()` |
 | Input and output | `print(x)` and `input("question")` |
 | Modules | `import math`, `import "lib/math" as m`, `math.double(2)`, and `pub fn` to export |
+| Packages | `jabu install name`, `import name`, and a `jabu.json` with the dependencies |
 
 See more in [examples](examples).
 
