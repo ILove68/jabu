@@ -1,5 +1,5 @@
-// Building and reading JSON with std/json.
-import "std/json"
+// Building and reading JSON with jabu/json.
+import "jabu/json"
 
 fn main() {
     var user = json.object()

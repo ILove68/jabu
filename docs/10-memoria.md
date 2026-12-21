@@ -10,7 +10,7 @@ Ela faz essa limpeza quando a memória em uso dobra desde a última vez. Program
 
 ## Quanto gasta
 
-Um teste que dá 3 milhões de voltas criando texto, lista e mapa em cada uma fica em uns 13 MB. Uma API com `std/http` atendendo milhares de requisições fica parada em uns 2,5 MB.
+Um teste que dá 3 milhões de voltas criando texto, lista e mapa em cada uma fica em uns 13 MB. Uma API com `jabu/http` atendendo milhares de requisições fica parada em uns 2,5 MB.
 
 ## O que isso muda pra você
 

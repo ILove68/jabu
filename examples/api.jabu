@@ -1,8 +1,8 @@
 // A JSON API: jabu run examples/api.jabu, then
 //   curl -X POST -d '{"a": 2, "b": 3}' localhost:8080/somar
-import "std/http"
-import "std/json"
-import "std/env"
+import "jabu/http"
+import "jabu/json"
+import "jabu/env"
 
 fn erro(status: int, mensagem: str): http.Response {
     var corpo = json.object()

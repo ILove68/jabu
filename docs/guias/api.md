@@ -5,7 +5,7 @@ Vamos fazer uma API de notas: dá pra criar, listar, ver e apagar, e tudo fica s
 ## 1. Um servidor que responde
 
 ```jabu
-import std/http
+import jabu/http
 
 fn inicio(req: http.Request): http.Response {
     return http.text(200, "a API está viva")

@@ -1,13 +1,13 @@
-# std/http: criando uma API
+# jabu/http: criando uma API
 
 ```
-import std/http
+import jabu/http
 ```
 
 ## Uma API em 10 linhas
 
 ```jabu
-import std/http
+import jabu/http
 
 fn ola(req: http.Request): http.Response {
     let nome = req.query.get("nome") ?? "mundo"
@@ -65,9 +65,9 @@ Você não precisa tratar caminho que não existe: a Jabu responde 404 sozinha. 
 ## Uma API com JSON
 
 ```jabu
-import std/http
-import std/json
-import std/env
+import jabu/http
+import jabu/json
+import jabu/env
 
 fn erro(status: int, mensagem: str): http.Response {
     var corpo = json.object()
@@ -107,8 +107,8 @@ A porta vem da variável `PORT`, porque é assim que a maioria das hospedagens p
 ## Chamando outra API
 
 ```jabu
-import std/http
-import std/json
+import jabu/http
+import jabu/json
 
 fn main() {
     let resposta = http.fetch("GET", "https://api.github.com/repos/jabulang/jabu", {"User-Agent": "jabu"}, "") catch e {
@@ -127,5 +127,5 @@ O `fetch` usa o `curl` do sistema, que já vem no Windows 10 e 11 e na maioria d
 ## O que ainda não dá
 
 - O servidor atende uma requisição de cada vez. Pra maioria das APIs não faz diferença, mas uma rota que demora segura as outras.
-- Pra WebSocket, use o [std/ws](ws.md).
+- Pra WebSocket, use o [jabu/ws](ws.md).
 - Ainda não dá pra servir arquivo binário, como imagem.

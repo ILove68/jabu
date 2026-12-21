@@ -1,7 +1,7 @@
-# std/time: relógio e espera
+# jabu/time: relógio e espera
 
 ```
-import std/time
+import jabu/time
 ```
 
 | Função | O que faz |
@@ -16,7 +16,7 @@ O horário do `format` é UTC, que é o de Brasília mais 3 horas.
 ## Medindo quanto tempo algo leva
 
 ```jabu
-import std/time
+import jabu/time
 
 fn contar(n: int): int {
     var total = 0
@@ -36,7 +36,7 @@ fn main() {
 ## Contagem regressiva
 
 ```jabu
-import std/time
+import jabu/time
 
 fn main() {
     var n = 3

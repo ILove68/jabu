@@ -1,7 +1,7 @@
-# std/ws: WebSocket
+# jabu/ws: WebSocket
 
 ```
-import std/ws
+import jabu/ws
 ```
 
 WebSocket é uma conexão que fica aberta, onde os dois lados mandam mensagens quando quiserem. É o que bots de Discord, chats e jogos online usam.
@@ -9,7 +9,7 @@ WebSocket é uma conexão que fica aberta, onde os dois lados mandam mensagens q
 ## Conectando e conversando
 
 ```
-import std/ws
+import jabu/ws
 
 fn main() {
     let conexao = ws.connect("wss://exemplo.com/socket", {}) catch e {
@@ -79,7 +79,7 @@ let conexao = ws.connect("wss://exemplo.com/socket", {"Authorization": "Bearer {
 }
 ```
 
-## Tudo do std/ws
+## Tudo do jabu/ws
 
 | Função | O que faz |
 |---|---|

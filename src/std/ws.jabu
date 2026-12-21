@@ -1,6 +1,6 @@
-// std/ws: WebSocket client.
+// jabu/ws: WebSocket client.
 //
-//   import std/ws
+//   import jabu/ws
 //
 //   let conexao = ws.connect("wss://exemplo.com/socket", {})?
 //   ws.send(conexao, "oi")?

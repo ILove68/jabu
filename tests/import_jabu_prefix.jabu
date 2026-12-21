@@ -1,0 +1,11 @@
+import jabu/json
+import jabu/fs: exists
+import std/time
+
+fn main() {
+    var v = json.object()
+    v = json.set(v, "ok", json.boolean(true))
+    print(json.encode(v))
+    print(exists("tests/import_jabu_prefix.jabu"))
+    print(time.now() > 0)
+}

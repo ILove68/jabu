@@ -133,16 +133,16 @@ Veja a lista e como publicar o seu em [jabulang/packages](https://github.com/jab
 | Entrada e saída | `print(x)` e `input("pergunta")` |
 | Módulos | `import math`, `import lib/math as m`, `import math: dobro`, e `pub fn` para exportar |
 | Pacotes | `jabu install nome`, `import nome`, e um `jabu.json` com as dependências |
-| Arquivos | `import std/fs`, `fs.read("a.txt")?`, `fs.write(...)`, `fs.list("pasta")` |
-| JSON | `import std/json`, `json.parse(texto)?`, `json.encode(valor)` |
-| Web | `import std/http`, servidor com rotas e `http.fetch` para chamar APIs |
-| WebSocket | `import std/ws`, `ws.connect("wss://...")`, `ws.send`, `ws.receive` |
-| Tempo e ambiente | `std/time` (`now`, `sleep`, `format`) e `std/env` (`get`, `args`) |
+| Arquivos | `import jabu/fs`, `fs.read("a.txt")?`, `fs.write(...)`, `fs.list("pasta")` |
+| JSON | `import jabu/json`, `json.parse(texto)?`, `json.encode(valor)` |
+| Web | `import jabu/http`, servidor com rotas e `http.fetch` para chamar APIs |
+| WebSocket | `import jabu/ws`, `ws.connect("wss://...")`, `ws.send`, `ws.receive` |
+| Tempo e ambiente | `jabu/time` (`now`, `sleep`, `format`) e `jabu/env` (`get`, `args`) |
 
 ## Uma API em Jabu
 
 ```
-import std/http
+import jabu/http
 
 fn ola(req: http.Request): http.Response {
     let nome = req.params["nome"]

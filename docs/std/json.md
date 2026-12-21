@@ -1,7 +1,7 @@
-# std/json: ler e montar JSON
+# jabu/json: ler e montar JSON
 
 ```
-import std/json
+import jabu/json
 ```
 
 JSON é o formato que quase toda API usa pra mandar e receber dados. Aqui todo valor JSON é um `json.Value`.
@@ -9,7 +9,7 @@ JSON é o formato que quase toda API usa pra mandar e receber dados. Aqui todo v
 ## Montando
 
 ```jabu
-import std/json
+import jabu/json
 
 fn main() {
     var usuario = json.object()
@@ -32,7 +32,7 @@ fn main() {
 ## Lendo
 
 ```jabu
-import std/json
+import jabu/json
 
 fn main() {
     let texto = "\{\"nome\": \"Bia\", \"idade\": 25, \"cidade\": \{\"nome\": \"Recife\"\}\}"
@@ -58,7 +58,7 @@ Se o JSON estiver quebrado, o erro diz o que está errado e em que posição. Po
 
 Dentro das aspas da Jabu, `{` abre a interpolação. Pra escrever JSON na mão você usa `\{` e `\}`, como no exemplo. Normalmente o JSON vem de fora (de um arquivo ou de uma requisição), então isso quase não aparece.
 
-## Tudo do std/json
+## Tudo do jabu/json
 
 **Criar:**
 

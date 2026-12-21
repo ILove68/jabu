@@ -1,6 +1,6 @@
-// std/json: read and write JSON.
+// jabu/json: read and write JSON.
 //
-//   import "std/json"
+//   import "jabu/json"
 //
 //   let data = json.parse(req.body)?
 //   let nome = json.text(data, "nome") ?? "?"

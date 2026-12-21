@@ -152,16 +152,21 @@ static void load_imports(int index) {
             }
         }
 
-        if (import->path.length > 4 && memcmp(import->path.start, "std/", 4) == 0) {
-            /* The standard library lives inside the compiler: std/fs is std_modules["fs"]. */
+        /* The standard library lives inside the compiler: jabu/fs (or std/fs) is std_sources["fs"]. */
+        int std_prefix = 0;
+        if (import->path.length > 4 && memcmp(import->path.start, "std/", 4) == 0) std_prefix = 4;
+        if (import->path.length > 5 && memcmp(import->path.start, "jabu/", 5) == 0) std_prefix = 5;
+        if (std_prefix > 0) {
             char std_name[64];
-            snprintf(std_name, sizeof(std_name), "%.*s", import->path.length - 4, import->path.start + 4);
+            snprintf(std_name, sizeof(std_name), "%.*s", import->path.length - std_prefix, import->path.start + std_prefix);
+            char written[80];
+            snprintf(written, sizeof(written), "%.*s", import->path.length, import->path.start);
             int known = 0;
             for (int s = 0; std_sources[s].name != NULL; s++) {
                 if (strcmp(std_sources[s].name, std_name) == 0) known = 1;
             }
             if (!known) {
-                error(module, import->path.line, "there is no std/%s (the standard library has fs, time, env, http, json and ws)%s", std_name, "");
+                error(module, import->path.line, "there is no %s (the standard library has fs, time, env, http, json and ws)%s", written, "");
                 continue;
             }
             char key[80];
@@ -173,7 +178,7 @@ static void load_imports(int index) {
             if (found < 0) {
                 char path[80];
                 char prefix[80];
-                snprintf(path, sizeof(path), "std/%s.jabu", std_name);
+                snprintf(path, sizeof(path), "jabu/%s.jabu", std_name);
                 snprintf(prefix, sizeof(prefix), "std.%s.", std_name);
                 found = add_module(path, copy_text(key, strlen(key)), prefix);
             }

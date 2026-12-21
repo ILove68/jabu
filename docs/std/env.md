@@ -1,7 +1,7 @@
-# std/env: variáveis de ambiente e argumentos
+# jabu/env: variáveis de ambiente e argumentos
 
 ```
-import std/env
+import jabu/env
 ```
 
 | Função | O que faz |
@@ -14,7 +14,7 @@ import std/env
 São configurações que ficam fora do código, como a porta de um servidor ou o token de um bot. É o jeito certo de guardar senha e token: nunca escreva isso direto no código.
 
 ```jabu
-import std/env
+import jabu/env
 
 fn main() {
     let porta = env.get("PORT") ?? "8080"
@@ -33,7 +33,7 @@ fn main() {
 Com `jabu run soma.jabu 1 2 3`, o `env.args()` é `["1", "2", "3"]`:
 
 ```jabu
-import std/env
+import jabu/env
 
 fn main() {
     let numeros = env.args()

@@ -3,6 +3,12 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add things, and code that works keeps working.
 
+## 1.3.0
+
+### Added
+
+- The standard library can now be imported as `jabu/`: `import jabu/http` is the same as `import std/http`. Both keep working, and the docs now use `jabu/`.
+
 ## [1.2.0] - 2026-12-21
 
 ### Added

@@ -1,6 +1,6 @@
-// std/fs: files and folders.
+// jabu/fs: files and folders.
 //
-//   import "std/fs"
+//   import "jabu/fs"
 //
 //   fs.write("nota.txt", "olá")?
 //   let texto = fs.read("nota.txt")?

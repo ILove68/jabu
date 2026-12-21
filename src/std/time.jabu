@@ -1,6 +1,6 @@
-// std/time: the clock.
+// jabu/time: the clock.
 //
-//   import "std/time"
+//   import "jabu/time"
 //
 //   let start = time.now()
 //   time.sleep(500)

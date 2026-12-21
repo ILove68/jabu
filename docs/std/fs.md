@@ -1,13 +1,13 @@
-# std/fs: arquivos e pastas
+# jabu/fs: arquivos e pastas
 
 ```
-import std/fs
+import jabu/fs
 ```
 
 ## Lendo e escrevendo
 
 ```jabu
-import std/fs
+import jabu/fs
 
 fn main() {
     fs.write("notas.txt", "comprar pão\n") catch e {
@@ -31,7 +31,7 @@ Tudo isso pode falhar: o arquivo pode não existir, a pasta pode não ter permis
 ## Pastas
 
 ```jabu
-import std/fs
+import jabu/fs
 
 fn main() {
     fs.make_folder("fotos/2026") catch e {
@@ -52,7 +52,7 @@ fn main() {
 
 `make_folder` cria as pastas que faltarem no caminho, e não reclama se já existir. `list` devolve os nomes em ordem alfabética.
 
-## Tudo do std/fs
+## Tudo do jabu/fs
 
 | Função | O que faz |
 |---|---|

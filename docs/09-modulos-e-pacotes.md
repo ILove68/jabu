@@ -77,11 +77,11 @@ Nesse caso só o que você escolheu fica disponível. Se depois quiser `matemati
 
 ## A biblioteca padrão
 
-Os módulos que começam com `std/` já vêm na Jabu, sem instalar nada:
+Os módulos que começam com `jabu/` já vêm na Jabu, sem instalar nada:
 
 ```jabu
-import std/time
-import std/fs: exists
+import jabu/time
+import jabu/fs: exists
 
 fn main() {
     let inicio = time.now()
@@ -89,6 +89,8 @@ fn main() {
     print("levou {time.since(inicio)} ms")
 }
 ```
+
+`std/` também funciona (`import std/http` é o mesmo que `import jabu/http`), pra quem está acostumado com outras linguagens.
 
 São eles: [fs](std/fs.md), [time](std/time.md), [env](std/env.md), [json](std/json.md), [http](std/http.md) e [ws](std/ws.md).
 

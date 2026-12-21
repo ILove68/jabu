@@ -133,16 +133,16 @@ See the list and how to publish yours at [jabulang/packages](https://github.com/
 | Input and output | `print(x)` and `input("question")` |
 | Modules | `import math`, `import lib/math as m`, `import math: double`, and `pub fn` to export |
 | Packages | `jabu install name`, `import name`, and a `jabu.json` with the dependencies |
-| Files | `import std/fs`, `fs.read("a.txt")?`, `fs.write(...)`, `fs.list("folder")` |
-| JSON | `import std/json`, `json.parse(text)?`, `json.encode(value)` |
-| Web | `import std/http`, a server with routes, and `http.fetch` to call APIs |
-| WebSocket | `import std/ws`, `ws.connect("wss://...")`, `ws.send`, `ws.receive` |
-| Time and environment | `std/time` (`now`, `sleep`, `format`) and `std/env` (`get`, `args`) |
+| Files | `import jabu/fs`, `fs.read("a.txt")?`, `fs.write(...)`, `fs.list("folder")` |
+| JSON | `import jabu/json`, `json.parse(text)?`, `json.encode(value)` |
+| Web | `import jabu/http`, a server with routes, and `http.fetch` to call APIs |
+| WebSocket | `import jabu/ws`, `ws.connect("wss://...")`, `ws.send`, `ws.receive` |
+| Time and environment | `jabu/time` (`now`, `sleep`, `format`) and `jabu/env` (`get`, `args`) |
 
 ## An API in Jabu
 
 ```
-import std/http
+import jabu/http
 
 fn hello(req: http.Request): http.Response {
     let name = req.params["name"]

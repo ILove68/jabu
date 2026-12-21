@@ -1,6 +1,6 @@
-// Files and folders with std/fs: a small diary.
-import "std/fs"
-import "std/time"
+// Files and folders with jabu/fs: a small diary.
+import "jabu/fs"
+import "jabu/time"
 
 fn main() {
     fs.make_folder("diario") catch e {

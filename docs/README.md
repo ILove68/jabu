@@ -23,12 +23,12 @@ Se você está começando agora, vai na ordem:
 
 Já vem com a Jabu. É só dar `import`:
 
-- [std/fs](std/fs.md): ler e escrever arquivos
-- [std/time](std/time.md): hora atual e esperar
-- [std/env](std/env.md): variáveis de ambiente e argumentos
-- [std/json](std/json.md): ler e montar JSON
-- [std/http](std/http.md): criar uma API e chamar outras
-- [std/ws](std/ws.md): WebSocket, pra bots e tempo real
+- [jabu/fs](std/fs.md): ler e escrever arquivos
+- [jabu/time](std/time.md): hora atual e esperar
+- [jabu/env](std/env.md): variáveis de ambiente e argumentos
+- [jabu/json](std/json.md): ler e montar JSON
+- [jabu/http](std/http.md): criar uma API e chamar outras
+- [jabu/ws](std/ws.md): WebSocket, pra bots e tempo real
 
 ## Guias
 

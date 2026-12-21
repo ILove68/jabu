@@ -1,6 +1,6 @@
-// std/http: web servers and requests to other servers.
+// jabu/http: web servers and requests to other servers.
 //
-//   import "std/http"
+//   import "jabu/http"
 //
 //   fn hello(req: http.Request): http.Response {
 //       return http.text(200, "Olá, {req.query.get("nome") ?? "mundo"}!")
