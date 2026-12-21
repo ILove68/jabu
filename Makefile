@@ -1,4 +1,4 @@
-VERSION := 0.9.0
+VERSION := 1.0.0
 
 CC      ?= cc
 CFLAGS  := -std=c11 -Wall -Wextra -pedantic -DJABU_VERSION=\"$(VERSION)\"
@@ -14,11 +14,18 @@ TCC_URL := https://download.savannah.gnu.org/releases/tinycc/tcc-0.9.27-win64-bi
 
 all: build/jabu
 
-build/jabu: $(SOURCES) $(HEADERS)
+EMBEDDED := src/runtime_embedded.h src/std_embedded.h
+EMBED_FROM := $(wildcard src/runtime/*.c src/runtime/std/*.c src/std/*.jabu) tools/embed_runtime.py
+
+# The runtime and the std are written into the compiler, so it works with no extra files.
+$(EMBEDDED) &: $(EMBED_FROM)
+	python3 tools/embed_runtime.py
+
+build/jabu: $(SOURCES) $(HEADERS) $(EMBEDDED)
 	@mkdir -p build
 	$(CC) $(CFLAGS) -O2 $(SOURCES) -o $@
 
-debug: $(SOURCES) $(HEADERS)
+debug: $(SOURCES) $(HEADERS) $(EMBEDDED)
 	@mkdir -p build
 	$(CC) $(CFLAGS) -g -fsanitize=address,undefined $(SOURCES) -o build/jabu
 
@@ -45,19 +52,19 @@ install: build/jabu
 uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/bin/jabu
 
-dist: $(SOURCES) $(HEADERS)
+dist: $(SOURCES) $(HEADERS) $(EMBEDDED)
 	@mkdir -p build/$(DIST)
 	$(CC) $(CFLAGS) -O2 -static $(SOURCES) -o build/$(DIST)/jabu
 	cp README.md LICENSE CHANGELOG.md build/$(DIST)/
-	cp -r examples build/$(DIST)/
+	cp -r examples docs build/$(DIST)/
 	tar -C build -czf build/$(DIST).tar.gz $(DIST)
 	@echo "created build/$(DIST).tar.gz"
 
-dist-windows: $(SOURCES) $(HEADERS)
+dist-windows: $(SOURCES) $(HEADERS) $(EMBEDDED)
 	@mkdir -p build/$(WIN_DIST)
 	$(WIN_CC) $(CFLAGS) -O2 -static $(SOURCES) -o build/$(WIN_DIST)/jabu.exe
 	cp README.md LICENSE CHANGELOG.md build/$(WIN_DIST)/
-	cp -r examples licenses build/$(WIN_DIST)/
+	cp -r examples docs licenses build/$(WIN_DIST)/
 	@test -f build/tcc-win64.zip || curl -fL -o build/tcc-win64.zip $(TCC_URL)
 	rm -rf build/tcc-extract build/$(WIN_DIST)/tcc
 	mkdir -p build/tcc-extract
