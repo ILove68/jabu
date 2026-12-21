@@ -3,6 +3,20 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add things, and code that works keeps working.
 
+## 1.5.0
+
+### Added
+
+- Struct fields can have a default value: `ativo: bool = true`. A field with a default can be left out when the struct is created, which makes options and settings easy to pass to a function.
+- `jabu/env` reads `.env` files by itself, the first time `env.get` is used. `JABU_ENV` picks the environment (`development` when not set), and `.env.<mode>.local`, `.env.local`, `.env.<mode>` and `.env` are read in that order. A real environment variable always wins over a file.
+- `env.mode()` returns the environment, and `env.load(path)` reads one more `.env` file.
+- `jabu init` adds `.env` and `.env.*` to the `.gitignore`.
+- Errors suggest the right name when one is misspelled: `[str] has no 'lenght'. Did you mean 'length'?`. This works for fields, methods, functions, variables, types and functions of a module.
+
+### Changed
+
+- A missing function of a module reads `'json' has no function 'prase'` instead of showing the internal name (`std.json.prase`).
+
 ## 1.4.0
 
 ### Added
