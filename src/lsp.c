@@ -85,7 +85,8 @@ static void add_string(Text *text, const char *value) {
 /* Messages */
 
 static void send(const Text *body) {
-    printf("Content-Length: %zu\r\n\r\n", body->length);
+    /* %lu and not %zu: the printf of older Windows does not know %zu */
+    printf("Content-Length: %lu\r\n\r\n", (unsigned long)body->length);
     fwrite(body->data, 1, body->length, stdout);
     fflush(stdout);
 }
