@@ -3,6 +3,12 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add things, and code that works keeps working.
 
+## 1.9.0
+
+### Added
+
+- `jabu/crypto`, written in C inside Jabu, so it works the same on Linux, Windows and Mac with nothing to install: `sha256`, `sha512`, `sha1`, `md5`; `hmac_sha256`, `hmac_sha512`, `hmac_sha1`; `base64`, `base64url`, `hex` and their `from_` versions; `random_hex`, `random_int` and `uuid` from the system's secure random numbers; `equal` to compare secrets without leaking time; and `ed25519_verify`, to check Discord interactions.
+
 ## 1.8.0
 
 ### Added

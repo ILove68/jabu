@@ -1,0 +1,124 @@
+// jabu/crypto: hashes, HMAC, base64, hex, random numbers you can trust,
+// UUIDs and Ed25519 signatures. Written in C inside Jabu: nothing to install.
+//
+//   import jabu/crypto
+//
+//   print(crypto.sha256("olá"))                    // 64 hex digits
+//   let assinatura = crypto.hmac_sha256(segredo, corpo)
+//   let token = crypto.random_hex(32)
+//   let id = crypto.uuid()
+
+extern fn hash(kind: int, text: str): str
+extern fn hmac(kind: int, key: str, text: str): str
+extern fn base64_encode(text: str, url: bool): str
+extern fn base64_decode(text: str): str
+extern fn hex_encode(text: str): str
+extern fn hex_decode(text: str): str
+extern fn random_hex_raw(bytes: int): str
+extern fn random_int_raw(low: int, high: int): int
+extern fn uuid_raw(): str
+extern fn ed25519_verify_raw(public_key: str, message: str, signature: str): bool
+extern fn failed(): bool
+extern fn error_text(): str
+
+// SHA-256 of the text, in hex. The one to use when in doubt.
+pub fn sha256(text: str): str {
+    return hash(1, text)
+}
+
+// SHA-512 of the text, in hex.
+pub fn sha512(text: str): str {
+    return hash(2, text)
+}
+
+// SHA-1 of the text, in hex. Only for old APIs and checksums: it's not safe anymore.
+pub fn sha1(text: str): str {
+    return hash(3, text)
+}
+
+// MD5 of the text, in hex. Only for old APIs and checksums: it's not safe anymore.
+pub fn md5(text: str): str {
+    return hash(4, text)
+}
+
+// HMAC with SHA-256, in hex: proves the text came from who knows the key (webhooks use it).
+pub fn hmac_sha256(key: str, text: str): str {
+    return hmac(1, key, text)
+}
+
+// HMAC with SHA-512, in hex.
+pub fn hmac_sha512(key: str, text: str): str {
+    return hmac(2, key, text)
+}
+
+// HMAC with SHA-1, in hex, for APIs that still ask for it.
+pub fn hmac_sha1(key: str, text: str): str {
+    return hmac(3, key, text)
+}
+
+// The text in base64: "olá" is "b2zDoQ==".
+pub fn base64(text: str): str {
+    return base64_encode(text, false)
+}
+
+// The text in base64 for URLs: - and _ in place of + and /, and no = at the end (JWT uses it).
+pub fn base64url(text: str): str {
+    return base64_encode(text, true)
+}
+
+// Base64 back to text. Reads both kinds, with or without the = at the end.
+pub fn from_base64(text: str): str ! str {
+    let result = base64_decode(text)
+    if failed() {
+        return error(error_text())
+    }
+    return result
+}
+
+// The bytes of the text in hex: "oi" is "6f69".
+pub fn hex(text: str): str {
+    return hex_encode(text)
+}
+
+// Hex back to text.
+pub fn from_hex(text: str): str ! str {
+    let result = hex_decode(text)
+    if failed() {
+        return error(error_text())
+    }
+    return result
+}
+
+// That many random bytes, in hex (twice as many digits). For tokens, keys and salts.
+pub fn random_hex(bytes: int): str {
+    return random_hex_raw(bytes)
+}
+
+// A random number from low to high, both included. Safe for codes and draws.
+pub fn random_int(low: int, high: int): int {
+    return random_int_raw(low, high)
+}
+
+// A new random UUID (version 4): "1b4e28ba-2fa1-41d2-883f-0016d3cca427".
+pub fn uuid(): str {
+    return uuid_raw()
+}
+
+// Compares two secrets (tokens, hashes, signatures) without the time giving away
+// where they differ. Use it instead of == for those.
+pub fn equal(a: str, b: str): bool {
+    return equal_raw(a, b)
+}
+
+extern fn equal_raw(a: str, b: str): bool
+
+// true if signature (128 hex digits) is the Ed25519 signature of message by
+// public_key (64 hex digits). It's how Discord signs interactions:
+// crypto.ed25519_verify(chave_publica, timestamp + corpo, assinatura)
+pub fn ed25519_verify(public_key: str, message: str, signature: str): bool ! str {
+    let valid = ed25519_verify_raw(public_key, message, signature)
+    if failed() {
+        return error(error_text())
+    }
+    return valid
+}

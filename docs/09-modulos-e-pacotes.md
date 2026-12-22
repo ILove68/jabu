@@ -141,7 +141,7 @@ fn main() {
 
 `std/` também funciona (`import std/http` é o mesmo que `import jabu/http`), pra quem está acostumado com outras linguagens.
 
-São eles: [fs](std/fs.md), [time](std/time.md), [env](std/env.md), [json](std/json.md), [http](std/http.md) e [ws](std/ws.md).
+São eles: [fs](std/fs.md), [time](std/time.md), [env](std/env.md), [json](std/json.md), [http](std/http.md), [ws](std/ws.md), [term](std/term.md) e [crypto](std/crypto.md).
 
 ## Pacotes da comunidade
 

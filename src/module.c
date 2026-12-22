@@ -314,7 +314,7 @@ static void load_imports(int index) {
                 if (strcmp(std_sources[s].name, std_name) == 0) known = 1;
             }
             if (!known) {
-                error(module, import->path.line, "there is no %s (the standard library has fs, time, env, http, json, ws and term)%s", written, "");
+                error(module, import->path.line, "there is no %s (the standard library has fs, time, env, http, json, ws, term and crypto)%s", written, "");
                 continue;
             }
             char key[80];
