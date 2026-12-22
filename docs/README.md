@@ -36,4 +36,6 @@ Já vem com a Jabu. É só dar `import`:
 
 - [Criando uma API](guias/api.md)
 - [Colocando no ar](guias/deploy.md): Discloud e Docker
-- [Criando um pacote](guias/pacotes.md)
+- [Criando um pacote](guias/pacotes.md): publicar, foto e templates
+- [Editores](guias/editores.md): erros e tipos no VS Code, Neovim, Helix e outros
+- [Desempenho](guias/desempenho.md): a Jabu comparada com C, Go, Node, Bun e Python

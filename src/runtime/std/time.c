@@ -60,3 +60,50 @@ static const char *jabu_std__time__format_utc(int64_t milliseconds) {
     if (parts == NULL || strftime(text, 32, "%Y-%m-%d %H:%M:%S", parts) == 0) return "";
     return text;
 }
+
+/* Snowflake IDs, like Discord's: milliseconds since 2015-01-01 in the top 42 bits,
+   then 5 bits of worker, 5 of process and 12 of a counter, so up to 4096 per millisecond. */
+#define JABU_SNOWFLAKE_EPOCH 1420070400000LL
+
+#ifdef _WIN32
+int _getpid(void);
+#define jabu_time_pid() _getpid()
+#else
+#include <unistd.h>
+#define jabu_time_pid() getpid()
+#endif
+
+static const char *jabu_std__time__snowflake_raw(void) {
+    static int64_t last = -1;
+    static int64_t counter = 0;
+    int64_t now = jabu_std__time__clock();   /* only goes forward, so IDs never go back */
+    static int64_t offset = 0;
+    if (last < 0) offset = jabu_std__time__now() - now;
+    now += offset;
+    if (now <= last) {
+        now = last;
+        counter = (counter + 1) & 4095;
+        if (counter == 0) now = last + 1;   /* 4096 in one millisecond: borrow the next one */
+    } else {
+        counter = 0;
+    }
+    last = now;
+    uint64_t process = (uint64_t)jabu_time_pid() & 31;
+    uint64_t id = ((uint64_t)(now - JABU_SNOWFLAKE_EPOCH) << 22) | (process << 12) | (uint64_t)counter;
+    char *text = jabu_alloc(24);
+    snprintf(text, 24, "%llu", (unsigned long long)id);
+    return text;
+}
+
+/* When a snowflake was made, in milliseconds since 1970. -1 if it isn't one. */
+static int64_t jabu_std__time__snowflake_time_raw(const char *id) {
+    if (id[0] == '\0' || strlen(id) > 20) return -1;
+    uint64_t value = 0;
+    for (const char *p = id; *p != '\0'; p++) {
+        if (*p < '0' || *p > '9') return -1;
+        uint64_t digit = (uint64_t)(*p - '0');
+        if (value > (UINT64_MAX - digit) / 10) return -1;
+        value = value * 10 + digit;
+    }
+    return (int64_t)(value >> 22) + JABU_SNOWFLAKE_EPOCH;
+}

@@ -80,6 +80,32 @@ fn main() {
 
 O `jabu run` não deixa nada na sua pasta: ele compila escondido, roda e apaga. Só o `jabu build` cria arquivo, e é o executável, que roda sozinho em qualquer computador com o mesmo sistema, sem precisar da Jabu instalada. Quer ver o C que a Jabu gera? `jabu c app.jabu`.
 
+### Scripts
+
+Comandos que você usa sempre podem ganhar um nome, no `jabu.json`:
+
+```
+"scripts": {
+  "start": "jabu run .",
+  "start:prod": "JABU_ENV=production jabu run .",
+  "test": "jabu run testes.jabu"
+}
+```
+
+Aí é só `jabu start`, `jabu test` ou `jabu run start:prod`. O que vier depois vai pro programa: `jabu start --porta 8080`. O script roda na pasta do `jabu.json`, mesmo que você esteja numa subpasta.
+
+O `NOME=valor` no começo vale no Windows também, porque é a própria Jabu que coloca a variável. Scripts com `&&`, `|` ou `>` rodam no terminal do sistema.
+
+### Começando de um template
+
+Em vez de começar do zero, dá pra começar de um projeto pronto que algum pacote oferece:
+
+```
+jabu init saudacao:bot meu-bot
+```
+
+Isso cria a pasta `meu-bot` com o projeto do template e instala o que ele usa. Também funciona com uma pasta sua: `jabu init ./minha-base/ novo-projeto`. Os templates de cada pacote aparecem na página dele no [marketplace](https://jabu.vinipires.dev/marketplace/).
+
 ### Rodando na hora
 
 O `jabu run` é feito pra você testar toda hora, então ele compila com o **tcc**, que leva uns 20 milissegundos em vez dos 300 do gcc. No Windows o tcc já vem junto da Jabu. No Linux, é só instalar: `sudo apt install tcc`. Sem ele, o `run` usa o gcc normalmente.

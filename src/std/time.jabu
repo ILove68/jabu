@@ -32,3 +32,22 @@ pub fn since(start: int): int {
 pub fn format(milliseconds: int): str {
     return format_utc(milliseconds)
 }
+
+extern fn snowflake_raw(): str
+extern fn snowflake_time_raw(id: str): int
+
+// A new snowflake ID, like Discord's: "1287654321098765312". Unique in the
+// program, and a newer one is always bigger.
+pub fn snowflake(): str {
+    return snowflake_raw()
+}
+
+// When a snowflake was made, in milliseconds since 1970 (what now() gives).
+// Works for Discord IDs too.
+pub fn snowflake_time(id: str): int ! str {
+    let time = snowflake_time_raw(id)
+    if time < 0 {
+        return error("'{id}' is not a snowflake: it should be only digits")
+    }
+    return time
+}

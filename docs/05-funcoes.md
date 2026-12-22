@@ -90,6 +90,8 @@ fn main() {
 
 É assim que funcionam as rotas de uma API: cada rota guarda a função que vai responder.
 
+No tipo, dá pra dar nome aos parâmetros, pra deixar claro o que cada um é: `fn(req: http.Request, id: int): str`. O nome só explica (o editor mostra ele), e o tipo é o mesmo de `fn(http.Request, int): str`.
+
 ## Função sem nome
 
 Quando a função só é usada num lugar, dá pra escrever ela ali mesmo, sem nome, com `fn(...) { }`:
@@ -108,6 +110,29 @@ fn main() {
     print(gritar("oi"))                               // OI!
 }
 ```
+
+Quando o lugar já diz o tipo, nem precisa escrever os tipos dos parâmetros: a Jabu pega de onde a função vai. Quem cria a função que recebe outra escreve os tipos uma vez, e quem usa só escreve os nomes:
+
+```jabu
+import jabu/http
+
+struct Resposta {
+    status: int
+    corpo: str
+}
+
+fn get(caminho: str, handler: fn(req: http.Request, res: Resposta): Resposta) {
+    print("rota {caminho}")
+}
+
+fn main() {
+    get("/oi", fn(req, res) {
+        return Resposta { status: 200, corpo: "oi de {req.path}" }
+    })
+}
+```
+
+Funciona quando a função vai pra um parâmetro, um campo de struct, um `let x: fn(...)` ou um `return`. Se não tiver de onde tirar o tipo, a Jabu pede pra escrever.
 
 É o jeito mais curto de passar o que fazer pra uma rota, um comando de bot ou um campo de struct:
 

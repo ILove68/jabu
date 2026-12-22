@@ -1,0 +1,2 @@
+tests/anon_fn_infer_errors.jabu:7: error: the function here takes 1 value, but this fn(...) has 2
+tests/anon_fn_infer_errors.jabu:6: error: can't tell the type of 'x' here: write it, like fn(x: int)

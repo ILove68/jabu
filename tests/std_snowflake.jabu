@@ -1,0 +1,16 @@
+import jabu/time
+
+fn main() {
+    let a = time.snowflake()
+    let b = time.snowflake()
+    print(a != b)
+    print(a.length >= 18)
+    let quando = time.snowflake_time(a) catch 0
+    print(time.since(quando) < 5000)
+    print(time.format(time.snowflake_time("175928847299117063") catch 0))
+    let ruim = time.snowflake_time("12a") catch e {
+        print(e)
+        return
+    }
+    print(ruim)
+}

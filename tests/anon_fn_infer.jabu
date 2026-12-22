@@ -1,0 +1,37 @@
+import jabu/http
+
+struct Resposta {
+    status: int
+    corpo: str
+}
+
+struct Rota {
+    caminho: str
+    handler: fn(req: http.Request, res: Resposta): Resposta
+}
+
+fn get(caminho: str, handler: fn(req: http.Request, res: Resposta): Resposta): Rota {
+    return Rota { caminho: caminho, handler: handler }
+}
+
+fn criar(): fn(n: int): int {
+    return fn(n) { return n + 1 }
+}
+
+fn main() {
+    let rota = get("/oi", fn(req, res) {
+        return Resposta { status: 200, corpo: "oi de {req.path}" }
+    })
+    print(rota.caminho)
+
+    let outra = Rota { caminho: "/x", handler: fn(req, res) { return res } }
+    print(outra.caminho)
+
+    let dobro: fn(x: int): int = fn(x) { return x * 2 }
+    print(dobro(21))
+    print(criar()(1))
+
+    let nomes = ["ana", "bia"]
+    let r = http.get("/", fn(req) { return http.text(200, "ok") })
+    print(r.path)
+}

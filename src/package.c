@@ -14,7 +14,9 @@
 #ifdef _WIN32
 #include <direct.h>
 #define getcwd _getcwd
+#define chdir _chdir
 #else
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -682,4 +684,444 @@ char *package_import_path(const char *folder, const char *path, int length) {
             *last = '\0';
         }
     }
+}
+
+/* Scripts: "scripts" in jabu.json, run with "jabu run name" or "jabu name". */
+
+#define MAX_WORDS 64
+
+/* Splits a script into words. "a b" and 'a b' stay one word. Gives the count. */
+static int split_words(const char *text, char words[][1024], int max) {
+    int count = 0;
+    const char *p = text;
+    while (*p != '\0' && count < max) {
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == '\0') break;
+        size_t n = 0;
+        while (*p != '\0' && *p != ' ' && *p != '\t') {
+            if (*p == '"' || *p == '\'') {
+                char quote = *p++;
+                while (*p != '\0' && *p != quote) {
+                    if (n + 1 < 1024) words[count][n++] = *p;
+                    p++;
+                }
+                if (*p == quote) p++;
+            } else {
+                if (n + 1 < 1024) words[count][n++] = *p;
+                p++;
+            }
+        }
+        words[count][n] = '\0';
+        count++;
+    }
+    return count;
+}
+
+/* "NAME=value": a variable set before the command, like in a terminal. */
+static int is_assignment(const char *word) {
+    const char *equals = strchr(word, '=');
+    if (equals == NULL || equals == word) return 0;
+    for (const char *p = word; p < equals; p++) {
+        if (!isalnum((unsigned char)*p) && *p != '_') return 0;
+    }
+    return !isdigit((unsigned char)word[0]);
+}
+
+static int set_variable(const char *assignment) {
+    char name[256];
+    const char *equals = strchr(assignment, '=');
+    size_t length = (size_t)(equals - assignment);
+    if (length >= sizeof(name)) return 0;
+    memcpy(name, assignment, length);
+    name[length] = '\0';
+#ifdef _WIN32
+    return _putenv_s(name, equals + 1) == 0;
+#else
+    return setenv(name, equals + 1, 1) == 0;
+#endif
+}
+
+/* The scripts of the project, or NULL. folder gets the project's folder. */
+static Json *read_scripts(char *folder, size_t size, Json **project) {
+    int found = 0;
+    *project = NULL;
+    if (!project_folder(folder, size, &found) || !found) return NULL;
+    char path[1100];
+    join(path, sizeof(path), folder, "jabu.json");
+    *project = read_json(path, 1);
+    if (*project == NULL) return NULL;
+    Json *scripts = json_get(*project, "scripts");
+    if (scripts == NULL || scripts->kind != JSON_OBJECT) return NULL;
+    return scripts;
+}
+
+int package_script_names(char *out, size_t size) {
+    char folder[1024];
+    Json *project;
+    Json *scripts = read_scripts(folder, sizeof(folder), &project);
+    out[0] = '\0';
+    int count = 0;
+    for (int i = 0; scripts != NULL && i < scripts->count; i++) {
+        size_t used = strlen(out);
+        snprintf(out + used, size - used, "%s%s", count > 0 ? ", " : "", scripts->keys[i]);
+        count++;
+    }
+    json_free(project);
+    return count;
+}
+
+int package_script(const char *self, const char *name, int count, char **extra, int *found) {
+    *found = 0;
+    char folder[1024];
+    Json *project;
+    Json *scripts = read_scripts(folder, sizeof(folder), &project);
+    const char *script = scripts != NULL ? json_string(scripts, name) : NULL;
+    if (script == NULL) {
+        json_free(project);
+        return 1;
+    }
+    *found = 1;
+
+    /* a script that runs itself ("start": "jabu start") would never end */
+    const char *depth_text = getenv("JABU_SCRIPT_DEPTH");
+    int depth = depth_text != NULL ? atoi(depth_text) : 0;
+    if (depth >= 8) {
+        fprintf(stderr, "error: the script '%s' keeps calling scripts in a loop\n", name);
+        json_free(project);
+        return 1;
+    }
+    char depth_value[32];
+    snprintf(depth_value, sizeof(depth_value), "JABU_SCRIPT_DEPTH=%d", depth + 1);
+    set_variable(depth_value);
+
+    printf("> %s: %s\n", name, script);
+    fflush(stdout);
+    if (chdir(folder) != 0) {
+        fprintf(stderr, "error: could not go to %s\n", folder);
+        json_free(project);
+        return 1;
+    }
+
+    /* &&, |, > and ; need a real terminal: the system's shell runs those */
+    int shell = strstr(script, "&&") != NULL || strstr(script, "||") != NULL || strchr(script, '|') != NULL ||
+                strchr(script, '>') != NULL || strchr(script, '<') != NULL || strchr(script, ';') != NULL;
+    int status;
+    if (shell) {
+        size_t size = strlen(script) + 1;
+        for (int i = 0; i < count; i++) size += strlen(extra[i]) + 3;
+        char *line = malloc(size);
+        if (line == NULL) {
+            json_free(project);
+            return 1;
+        }
+        snprintf(line, size, "%s", script);
+        for (int i = 0; i < count; i++) {
+            strcat(line, " \"");
+            strcat(line, extra[i]);
+            strcat(line, "\"");
+        }
+        status = system(line);
+        free(line);
+#ifndef _WIN32
+        if (status != -1) status = WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+#endif
+    } else {
+        static char words[MAX_WORDS][1024];
+        int total = split_words(script, words, MAX_WORDS);
+        int first = 0;
+        while (first < total && is_assignment(words[first])) set_variable(words[first++]);
+        if (first == total) {
+            fprintf(stderr, "error: the script '%s' has no command after the variables\n", name);
+            json_free(project);
+            return 1;
+        }
+        char *args[MAX_WORDS + 64];
+        int n = 0;
+        for (int i = first; i < total; i++) args[n++] = words[i];
+        /* "jabu ..." is this same jabu, even if it isn't in the PATH */
+        if (strcmp(args[0], "jabu") == 0) args[0] = (char *)self;
+        for (int i = 0; i < count && n < MAX_WORDS + 63; i++) args[n++] = extra[i];
+        args[n] = NULL;
+        status = run_program(args);
+    }
+    json_free(project);
+    return status;
+}
+
+/* jabu init with a template: a package of the registry ("jup", "jup:bot", "jup@0.2.0:bot")
+   whose jabu.json lists "templates", or a folder of yours ("./base/"). */
+
+static int copy_file(const char *from, const char *to) {
+    FILE *in = fopen(from, "rb");
+    if (in == NULL) return 0;
+    FILE *out = fopen(to, "wb");
+    if (out == NULL) {
+        fclose(in);
+        return 0;
+    }
+    char buffer[65536];
+    size_t got;
+    int ok = 1;
+    while ((got = fread(buffer, 1, sizeof(buffer), in)) > 0) {
+        if (fwrite(buffer, 1, got, out) != got) ok = 0;
+    }
+    fclose(in);
+    if (fclose(out) != 0) ok = 0;
+    return ok;
+}
+
+typedef struct {
+    const char *from;
+    const char *to;
+    int copied;
+    int kept;     /* files that were already there and stayed as they were */
+    int failed;
+} CopyTree;
+
+static void copy_tree(const char *from, const char *to, CopyTree *state);
+
+static void copy_entry(const char *name, void *data) {
+    CopyTree *state = data;
+    if (strcmp(name, ".git") == 0 || strcmp(name, "jabu_modules") == 0 || strcmp(name, "build") == 0 ||
+        strcmp(name, ".jabu-package") == 0) {
+        return;
+    }
+    char from[1200];
+    char to[1200];
+    join(from, sizeof(from), state->from, name);
+    join(to, sizeof(to), state->to, name);
+    if (folder_exists(from)) {
+        if (!make_folders(to)) {
+            state->failed++;
+            return;
+        }
+        copy_tree(from, to, state);
+    } else if (file_exists(to)) {
+        state->kept++;
+    } else if (copy_file(from, to)) {
+        state->copied++;
+    } else {
+        state->failed++;
+    }
+}
+
+static void copy_tree(const char *from, const char *to, CopyTree *state) {
+    const char *outer_from = state->from;
+    const char *outer_to = state->to;
+    state->from = from;
+    state->to = to;
+    list_folder(from, copy_entry, state);
+    state->from = outer_from;
+    state->to = outer_to;
+}
+
+/* Downloads a package of the registry into folder. Fills version. */
+static int fetch_package(const char *name, char *version, size_t version_size, const char *temp, const char *folder) {
+    const char *registry = getenv("JABU_REGISTRY");
+    if (registry == NULL || registry[0] == '\0') registry = REGISTRY;
+    char url[1200];
+    char manifest_path[1200];
+    snprintf(url, sizeof(url), "%s/%s/manifest.json", registry, name);
+    join(manifest_path, sizeof(manifest_path), temp, "manifest.json");
+    if (!download(url, manifest_path, 0)) {
+        fprintf(stderr, "error: there is no template or package called '%s' in the registry\n", name);
+        return 0;
+    }
+    Json *manifest = read_json(manifest_path, 0);
+    remove(manifest_path);
+    if (manifest == NULL) return 0;
+    Json *versions = json_get(manifest, "versions");
+    Json *entry = NULL;
+    for (int i = 0; versions != NULL && versions->kind == JSON_ARRAY && i < versions->count; i++) {
+        const char *v = json_string(versions->items[i], "version");
+        if (version[0] == '\0' || (v != NULL && strcmp(v, version) == 0)) entry = versions->items[i];
+    }
+    char source[1200];
+    if (entry == NULL || json_string(entry, "version") == NULL || !archive_url(manifest, entry, source, sizeof(source))) {
+        fprintf(stderr, "error: '%s' has no version %s\n", name, version[0] != '\0' ? version : "to download");
+        json_free(manifest);
+        return 0;
+    }
+    snprintf(version, version_size, "%s", json_string(entry, "version"));
+    json_free(manifest);
+
+    char archive[1200];
+    join(archive, sizeof(archive), temp, "template.tar.gz");
+    printf("Downloading %s %s\n", name, version);
+    if (!download(source, archive, 1)) {
+        fprintf(stderr, "error: could not download '%s'\n", name);
+        return 0;
+    }
+    if (!make_folders(folder) || !extract(archive, folder)) {
+        fprintf(stderr, "error: could not unpack '%s'\n", name);
+        return 0;
+    }
+    return 1;
+}
+
+/* The folder of the template inside the package, from "templates" in its jabu.json. */
+static int find_template(const char *package, const char *name, const char *wanted, char *out, size_t size) {
+    char path[1200];
+    join(path, sizeof(path), package, "jabu.json");
+    Json *info = read_json(path, 1);
+    Json *templates = info != NULL ? json_get(info, "templates") : NULL;
+    if (templates == NULL || templates->kind != JSON_OBJECT || templates->count == 0) {
+        fprintf(stderr, "error: the package '%s' has no templates (\"templates\" in its jabu.json)\n", name);
+        json_free(info);
+        return 0;
+    }
+    int chosen = -1;
+    for (int i = 0; i < templates->count; i++) {
+        if (wanted[0] == '\0' ? i == 0 : strcmp(templates->keys[i], wanted) == 0) chosen = i;
+    }
+    if (chosen < 0) {
+        char list[1024] = "";
+        for (int i = 0; i < templates->count; i++) {
+            size_t used = strlen(list);
+            snprintf(list + used, sizeof(list) - used, "%s%s:%s", i > 0 ? ", " : "", name, templates->keys[i]);
+        }
+        fprintf(stderr, "error: '%s' has no template called '%s'. It has: %s\n", name, wanted, list);
+        json_free(info);
+        return 0;
+    }
+    const Json *value = templates->items[chosen];
+    const char *relative = value->kind == JSON_STRING ? value->text : NULL;
+    if (relative == NULL || relative[0] == '/' || relative[0] == '\\' || strstr(relative, "..") != NULL ||
+        strchr(relative, ':') != NULL) {
+        fprintf(stderr, "error: the template '%s' of '%s' must be a folder inside the package, like \"./templates/bot/\"\n",
+                templates->keys[chosen], name);
+        json_free(info);
+        return 0;
+    }
+    while (relative[0] == '.' && (relative[1] == '/' || relative[1] == '\\')) relative += 2;
+    join(out, size, package, relative);
+    size_t length = strlen(out);
+    while (length > 1 && (out[length - 1] == '/' || out[length - 1] == '\\')) out[--length] = '\0';
+    printf("Template %s:%s\n", name, templates->keys[chosen]);
+    json_free(info);
+    if (!folder_exists(out)) {
+        fprintf(stderr, "error: the template folder %s is not in the package\n", relative);
+        return 0;
+    }
+    return 1;
+}
+
+int command_init_template(const char *source, const char *destination) {
+    setvbuf(stdout, NULL, _IONBF, 0);
+    char here[1024];
+    if (getcwd(here, (int)sizeof(here)) == NULL) return 1;
+    char target[1100];
+    if (destination != NULL) {
+        join(target, sizeof(target), here, destination);
+        if (!make_folders(target)) {
+            fprintf(stderr, "error: could not create the folder %s\n", destination);
+            return 1;
+        }
+    } else {
+        snprintf(target, sizeof(target), "%s", here);
+    }
+    char project_path[1200];
+    join(project_path, sizeof(project_path), target, "jabu.json");
+    if (file_exists(project_path)) {
+        fprintf(stderr, "error: there is already a jabu.json in %s\n", destination != NULL ? destination : "this folder");
+        return 1;
+    }
+
+    char temp[1100] = "";
+    char template_folder[1200];
+    if (folder_exists(source)) {
+        snprintf(template_folder, sizeof(template_folder), "%s", source);
+    } else {
+        /* "jup", "jup:bot", "jup@0.2.0", "jup@0.2.0:bot" */
+        char name[64] = "";
+        char version[32] = "";
+        char wanted[64] = "";
+        const char *colon = strchr(source, ':');
+        const char *at = strchr(source, '@');
+        size_t name_end = strlen(source);
+        if (at != NULL && at - source < (ptrdiff_t)name_end) name_end = (size_t)(at - source);
+        if (colon != NULL && colon - source < (ptrdiff_t)name_end) name_end = (size_t)(colon - source);
+        if (name_end < sizeof(name)) {
+            memcpy(name, source, name_end);
+            name[name_end] = '\0';
+        }
+        if (at != NULL) {
+            size_t end = colon != NULL && colon > at ? (size_t)(colon - at - 1) : strlen(at + 1);
+            if (end < sizeof(version)) {
+                memcpy(version, at + 1, end);
+                version[end] = '\0';
+            }
+        }
+        if (colon != NULL) snprintf(wanted, sizeof(wanted), "%s", colon + 1);
+        if (!valid_name(name)) {
+            fprintf(stderr, "error: '%s' is not a folder or a package name. Use 'jabu init jup', 'jabu init jup:bot' or 'jabu init ./my-template/'\n", source);
+            return 1;
+        }
+        const char *home = home_folder();
+        if (home != NULL) {
+            snprintf(temp, sizeof(temp), "%s" DIR_SEPARATOR ".jabu" DIR_SEPARATOR "cache" DIR_SEPARATOR "init-%s", home, name);
+        } else {
+            join(temp, sizeof(temp), target, ".jabu-init");
+        }
+        remove_tree(temp);
+        if (!make_folders(temp)) {
+            fprintf(stderr, "error: could not create %s\n", temp);
+            return 1;
+        }
+        char package[1200];
+        join(package, sizeof(package), temp, "package");
+        if (!fetch_package(name, version, sizeof(version), temp, package) ||
+            !find_template(package, name, wanted, template_folder, sizeof(template_folder))) {
+            remove_tree(temp);
+            return 1;
+        }
+    }
+
+    CopyTree state = { template_folder, target, 0, 0, 0 };
+    copy_tree(template_folder, target, &state);
+    if (temp[0] != '\0') remove_tree(temp);
+    if (state.failed > 0) {
+        fprintf(stderr, "error: %d files could not be copied\n", state.failed);
+        return 1;
+    }
+    printf("Copied %d file%s", state.copied, state.copied == 1 ? "" : "s");
+    if (state.kept > 0) printf(" (%d were already here and stayed as they were)", state.kept);
+    printf("\n");
+
+    /* The project gets the folder's name. */
+    char name[64];
+    name_from_folder(target, name, sizeof(name));
+    Json *project = file_exists(project_path) ? read_json(project_path, 0) : NULL;
+    if (project == NULL) project = new_project(target);
+    json_set(project, "name", json_new_string(name));
+    json_remove(project, "templates");
+    if (!json_write_file(project, project_path)) {
+        fprintf(stderr, "error: could not write %s\n", project_path);
+        json_free(project);
+        return 1;
+    }
+    char ignore_path[1200];
+    join(ignore_path, sizeof(ignore_path), target, ".gitignore");
+    if (!file_exists(ignore_path)) {
+        FILE *out = fopen(ignore_path, "wb");
+        if (out != NULL) {
+            fputs("build/\njabu_modules/\n.env\n.env.*\n", out);
+            fclose(out);
+        }
+    }
+
+    Json *dependencies = json_get(project, "dependencies");
+    int has_dependencies = dependencies != NULL && dependencies->kind == JSON_OBJECT && dependencies->count > 0;
+    Json *scripts = json_get(project, "scripts");
+    int has_start = scripts != NULL && json_string(scripts, "start") != NULL;
+    json_free(project);
+
+    if (has_dependencies) {
+        printf("\nInstalling the packages of the template\n");
+        if (chdir(target) != 0 || command_install(0, NULL) != 0) return 1;
+    }
+    printf("\nReady! Now:\n");
+    if (destination != NULL) printf("  cd %s\n", destination);
+    printf("  %s\n", has_start ? "jabu start" : "jabu run");
+    return 0;
 }

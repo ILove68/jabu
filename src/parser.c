@@ -528,12 +528,20 @@ static Token parse_type(Parser *parser) {
 
 static Token parse_base_type(Parser *parser) {
     if (match(parser, TOKEN_FN)) {
-        /* fn(int, str): bool */
+        /* fn(int, str): bool, or with names that only explain: fn(req: Request, id: int): bool */
         Token start = parser->previous;
         expect(parser, TOKEN_LPAREN, "expected '(' after 'fn' in a type");
         if (!check(parser, TOKEN_RPAREN)) {
             do {
+                Token first = parser->current;
                 parse_type(parser);
+                if (match(parser, TOKEN_COLON)) {
+                    /* what came before ':' was the parameter's name */
+                    if (first.kind != TOKEN_IDENT || parser->previous.start != first.start + first.length) {
+                        error_at(parser, first, "before ':' goes the parameter's name, like fn(req: http.Request)");
+                    }
+                    parse_type(parser);
+                }
             } while (match(parser, TOKEN_COMMA));
         }
         expect(parser, TOKEN_RPAREN, "expected ')' after the parameter types");
@@ -845,6 +853,12 @@ static void parse_fn_rest(Parser *parser, FnDecl *fn) {
             Param *param = &fn->params[fn->param_count++];
             expect(parser, TOKEN_IDENT, "expected a parameter name");
             param->name = parser->previous;
+            if (fn->is_anon && !check(parser, TOKEN_COLON)) {
+                /* fn(req, res) { }: the types come from where the function goes */
+                param->type = param->name;
+                param->type.length = 0;
+                continue;
+            }
             expect(parser, TOKEN_COLON, "expected ':' and a type after the parameter name");
             param->type = parse_type(parser);
         } while (match(parser, TOKEN_COMMA));

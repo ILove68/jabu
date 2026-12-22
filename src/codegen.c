@@ -476,6 +476,20 @@ static Token trimmed(const char *start, const char *end, int line) {
 
 static Type type_from_token(Gen *gen, Token token);
 
+/* "req: http.Request" in a function type: the name only explains, so it is left out. */
+static Token without_param_name(Token piece) {
+    const char *p = piece.start;
+    const char *end = piece.start + piece.length;
+    while (p < end && ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') ||
+                       *p == '_' || (unsigned char)*p >= 0x80)) {
+        p++;
+    }
+    if (p == piece.start) return piece;
+    while (p < end && (*p == ' ' || *p == '\t')) p++;
+    if (p >= end || *p != ':') return piece;
+    return trimmed(p + 1, end, piece.line);
+}
+
 /* fn(int, [str]): bool */
 static Type fn_type_from_token(Gen *gen, Token token) {
     const char *p = token.start + 2;
@@ -493,19 +507,19 @@ static Type fn_type_from_token(Gen *gen, Token token) {
     int ok = 1;
     const char *piece = p;
     for (; p < end; p++) {
-        if (*p == '(' || *p == '[') {
+        if (*p == '(' || *p == '[' || *p == '{') {
             depth++;
-        } else if (*p == ')' || *p == ']') {
+        } else if (*p == ')' || *p == ']' || *p == '}') {
             if (depth == 0) break;
             depth--;
         } else if (*p == ',' && depth == 0) {
             if (count == MAX_FN_PARAMS) break;
-            params[count] = type_from_token(gen, trimmed(piece, p, token.line));
+            params[count] = type_from_token(gen, without_param_name(trimmed(piece, p, token.line)));
             if (params[count++] == TYPE_ERROR) ok = 0;
             piece = p + 1;
         }
     }
-    Token last = trimmed(piece, p, token.line);
+    Token last = without_param_name(trimmed(piece, p, token.line));
     if (last.length > 0 && count < MAX_FN_PARAMS) {
         params[count] = type_from_token(gen, last);
         if (params[count++] == TYPE_ERROR) ok = 0;
@@ -3438,6 +3452,136 @@ static void emit_text_helpers(Gen *gen) {
     }
 }
 
+/* fn(req, res) { } without types: before anything is checked, each one gets its types
+   from where it goes: a parameter, a struct field, a "let x: fn(...)" or a return. */
+
+/* The parameter types of "fn(req: http.Request, int): str", names left out. 0 if it isn't one. */
+static int fn_type_params(Token type, Token *out, int max, int *count) {
+    const char *p = type.start;
+    const char *end = type.start + type.length;
+    while (end > p && (end[-1] == '?' || end[-1] == ' ')) end--;
+    if (end - p < 4 || memcmp(p, "fn", 2) != 0) return 0;
+    p += 2;
+    while (p < end && *p == ' ') p++;
+    if (p >= end || *p != '(') return 0;
+    p++;
+    *count = 0;
+    int depth = 0;
+    const char *piece = p;
+    for (; p < end; p++) {
+        if (*p == '(' || *p == '[' || *p == '{') {
+            depth++;
+        } else if (*p == ')' || *p == ']' || *p == '}') {
+            if (depth == 0) break;
+            depth--;
+        } else if (*p == ',' && depth == 0) {
+            if (*count < max) out[(*count)++] = without_param_name(trimmed(piece, p, type.line));
+            piece = p + 1;
+        }
+    }
+    Token last = without_param_name(trimmed(piece, p, type.line));
+    if (last.length > 0 && *count < max) out[(*count)++] = last;
+    return p < end;
+}
+
+static void fill_anon(Gen *gen, const Expr *value, Token wanted) {
+    if (value == NULL || value->kind != EXPR_NAME || wanted.length == 0) return;
+    FnDecl *fn = (FnDecl *)find_fn(gen, value->token);
+    if (fn == NULL || !fn->is_anon) return;
+    Token params[MAX_FN_PARAMS];
+    int count = 0;
+    if (!fn_type_params(wanted, params, MAX_FN_PARAMS, &count)) return;
+    if (count != fn->param_count) {
+        int untyped = 0;
+        for (int i = 0; i < fn->param_count; i++) untyped |= fn->params[i].type.length == 0;
+        if (untyped) {
+            char wanted_count[32];
+            char got_count[32];
+            snprintf(wanted_count, sizeof(wanted_count), "%d value%s", count, count == 1 ? "" : "s");
+            snprintf(got_count, sizeof(got_count), "%d", fn->param_count);
+            gen->path = fn->path;
+            error(gen, fn->name.line, "the function here takes %s, but this fn(...) has %s", wanted_count, got_count);
+            for (int i = 0; i < fn->param_count; i++) {
+                if (fn->params[i].type.length == 0) fn->params[i].type.length = -1;   /* already reported */
+            }
+        }
+        return;
+    }
+    for (int i = 0; i < count; i++) {
+        if (fn->params[i].type.length == 0) fn->params[i].type = params[i];
+    }
+}
+
+static void fill_anon_block(Gen *gen, const Block *block, const FnDecl *owner);
+
+static void fill_anon_expr(Gen *gen, const Expr *expr, const FnDecl *owner) {
+    if (expr == NULL) return;
+    if (expr->kind == EXPR_CALL && expr->left != NULL && expr->left->kind == EXPR_NAME) {
+        const FnDecl *callee = find_fn(gen, expr->left->token);
+        if (callee != NULL && callee->param_count == expr->arg_count) {
+            for (int i = 0; i < expr->arg_count; i++) fill_anon(gen, expr->args[i], callee->params[i].type);
+        }
+    }
+    if (expr->kind == EXPR_STRUCT && expr->names != NULL) {
+        for (int s = 0; s < gen->program->struct_count; s++) {
+            const StructDecl *decl = &gen->program->structs[s];
+            if (!same_name(decl->name, expr->token)) continue;
+            for (int i = 0; i < expr->arg_count; i++) {
+                const Param *field = find_field(decl, expr->names[i]);
+                if (field != NULL) fill_anon(gen, expr->args[i], field->type);
+            }
+        }
+    }
+    fill_anon_expr(gen, expr->left, owner);
+    fill_anon_expr(gen, expr->right, owner);
+    for (int i = 0; i < expr->arg_count; i++) fill_anon_expr(gen, expr->args[i], owner);
+    if (expr->kind == EXPR_MAP) {
+        for (int i = 0; i < expr->arg_count; i++) fill_anon_expr(gen, expr->keys[i], owner);
+    }
+    if (expr->block != NULL) fill_anon_block(gen, expr->block, owner);
+}
+
+static void fill_anon_block(Gen *gen, const Block *block, const FnDecl *owner) {
+    for (int i = 0; i < block->count; i++) {
+        const Stmt *stmt = block->items[i];
+        if (stmt->kind == STMT_LET && stmt->has_type) fill_anon(gen, stmt->value, stmt->type);
+        if (stmt->kind == STMT_RETURN && owner->has_return_type) fill_anon(gen, stmt->value, owner->return_type);
+        fill_anon_expr(gen, stmt->target, owner);
+        fill_anon_expr(gen, stmt->value, owner);
+        fill_anon_expr(gen, stmt->from, owner);
+        fill_anon_expr(gen, stmt->to, owner);
+        fill_anon_block(gen, &stmt->body, owner);
+        fill_anon_block(gen, &stmt->else_body, owner);
+    }
+}
+
+/* Gives 0 if a fn(req) { } was left without types: then nothing said what they are. */
+static int fill_anon_types(Gen *gen) {
+    const Program *program = gen->program;
+    for (int i = 0; i < program->struct_count; i++) {
+        const StructDecl *decl = &program->structs[i];
+        for (int f = 0; f < decl->field_count; f++) fill_anon(gen, decl->fields[f].value, decl->fields[f].type);
+    }
+    /* twice: a fn(x) { } inside another one only gets its types after the outer one does */
+    for (int round = 0; round < 2; round++) {
+        for (int i = 0; i < program->fn_count; i++) fill_anon_block(gen, &program->fns[i].body, &program->fns[i]);
+    }
+    int ok = 1;
+    for (int i = 0; i < program->fn_count; i++) {
+        const FnDecl *fn = &program->fns[i];
+        for (int p = 0; fn->is_anon && p < fn->param_count; p++) {
+            if (fn->params[p].type.length < 0) ok = 0;
+            if (fn->params[p].type.length == 0) {
+                gen->path = fn->path;
+                error(gen, fn->name.line, "can't tell the type of '%s' here: write it, like fn(%s: int)",
+                      text(fn->params[p].name, 0), text(fn->params[p].name, 1));
+                ok = 0;
+            }
+        }
+    }
+    return ok;
+}
+
 static void emit_functions(Gen *gen) {
     const Program *program = gen->program;
     FILE *out = gen->out;
@@ -3619,6 +3763,10 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
 #endif
     if (sink == NULL) {
         fprintf(stderr, "error: could not create a temporary file\n");
+        return 0;
+    }
+    if (!fill_anon_types(&gen)) {
+        fclose(sink);
         return 0;
     }
     gen.out = sink;

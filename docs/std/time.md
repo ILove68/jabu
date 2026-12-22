@@ -11,6 +11,8 @@ import jabu/time
 | `time.since(inicio)` | quantos milissegundos passaram desde `inicio` |
 | `time.sleep(ms)` | espera esse tempo |
 | `time.format(ms)` | a data e a hora como texto: `2026-12-21 13:03:11` |
+| `time.snowflake()` | um ID novo, único e em ordem, como os do Discord |
+| `time.snowflake_time(id)` | quando um snowflake foi criado, em milissegundos |
 
 O horário do `format` é UTC, que é o de Brasília mais 3 horas.
 
@@ -51,3 +53,22 @@ fn main() {
     print("já!")
 }
 ```
+
+## Snowflakes: IDs que guardam a hora
+
+Um snowflake é um ID de número grande, como os do Discord e do Twitter. Ele guarda o milissegundo em que foi criado, então IDs mais novos são sempre maiores, e dá pra ordenar por eles. A Jabu gera até 4096 por milissegundo sem repetir.
+
+```jabu
+import jabu/time
+
+fn main() {
+    let id = time.snowflake()
+    print("novo id: {id}")
+
+    // quando um ID do Discord foi criado
+    let criado = time.snowflake_time("175928847299117063") catch 0
+    print(time.format(criado))   // 2016-04-30 11:18:25
+}
+```
+
+O ID vem como `str`, do jeito que o Discord manda no JSON. A contagem começa em 2015, a mesma do Discord, então o `snowflake_time` lê tanto os IDs do Discord quanto os que a Jabu gera.

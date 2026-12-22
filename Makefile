@@ -1,4 +1,4 @@
-VERSION := 1.9.0
+VERSION := 1.10.0
 
 CC      ?= cc
 CFLAGS  := -std=c11 -Wall -Wextra -pedantic -DJABU_VERSION=\"$(VERSION)\"

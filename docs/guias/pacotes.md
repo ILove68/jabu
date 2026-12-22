@@ -77,6 +77,35 @@ Quando lançar uma versão nova, adiciona mais uma linha em `versions` com o com
 
 Depois que o pull request é aceito, o pacote aparece sozinho em [jabu.vinipires.dev/marketplace](https://jabu.vinipires.dev/marketplace/), com uma página só dele, com o comando de instalar e o README. Pode levar até meia hora.
 
+## Foto do pacote
+
+Pra ter uma foto no marketplace, coloca uma imagem no repositório e diz qual é no `jabu.json`:
+
+```
+"icon": "icon.png"
+```
+
+Pode ser `.png`, `.jpg`, `.gif`, `.webp` ou `.svg`, de até 1 MB, e quadrada fica melhor. Também vale um endereço `https://`. Sem `icon`, o pacote aparece sem foto.
+
+## Templates: projetos prontos pra começar
+
+Um pacote pode trazer projetos prontos, pra quem vai começar do zero. Cada template é uma pasta do repositório com um projeto inteiro dentro: `main.jabu`, `jabu.json`, o que precisar. No `jabu.json` do pacote:
+
+```
+"templates": {
+  "bot": "./templates/bot/",
+  "api": "./templates/api/"
+}
+```
+
+Aí qualquer pessoa começa um projeto assim:
+
+```
+jabu init saudacao:bot meu-bot
+```
+
+A Jabu baixa o pacote, copia a pasta do template pra `meu-bot`, troca o `name` do `jabu.json` pelo nome da pasta e instala os pacotes que o template usa. Sem o `:bot`, ela usa o primeiro template da lista. Os templates aparecem na página do pacote no marketplace.
+
 ## Dicas
 
 - Se algo pode dar errado, mostra no tipo (`! str`) em vez de só dar `print`. Assim quem usa decide o que fazer.

@@ -3,6 +3,17 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add things, and code that works keeps working.
 
+## 1.10.0
+
+### Added
+
+- Scripts in `jabu.json`: `"scripts": { "start": "jabu run .", "test": "jabu run testes.jabu" }`, run with `jabu start`, `jabu test` or `jabu run start:prod`. Extra arguments go to the program, the script runs in the project's folder, and `NAME=value` at the start works on Windows too.
+- Templates: `jabu init jup:bot meu-bot` starts a project from a template of a package of the registry (listed in `"templates"` of its `jabu.json`), or from a folder: `jabu init ./base/ novo`. It copies the files, names the project after the folder and installs its packages.
+- `time.snowflake()` makes Discord-style snowflake IDs, unique and in order, and `time.snowflake_time(id)` tells when one was made, Discord's included.
+- Functions without a name can leave out the types of their parameters when the place says them: `get("/", fn(req, res) { ... })` takes them from `get`'s `handler: fn(req: http.Request, res: Resposta)`. Works for parameters, struct fields, `let x: fn(...)` and `return`.
+- Function types can name their parameters, to explain them: `fn(req: http.Request, id: int): str`. The names only show in the editor; the type is the same as `fn(http.Request, int): str`.
+- A package can have a picture: `"icon": "icon.png"` in its `jabu.json`, shown in the marketplace. Its templates show on its page too.
+
 ## 1.9.0
 
 ### Added

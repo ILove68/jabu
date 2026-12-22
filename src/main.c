@@ -344,7 +344,9 @@ static void usage(void) {
         "  check [file]      look for errors without building\n"
         "  info file         what each name in the file is, for editors (add --stdin to read the text)\n"
         "  lsp               language server for editors (Neovim, Zed, Helix...)\n"
+        "  <script>          a script of jabu.json: jabu start, jabu test, jabu run start:prod\n"
         "  init              create jabu.json and main.jabu here\n"
+        "  init <template> [folder]  a project from a template: jabu init jup:bot meu-bot\n"
         "  install [name]    install packages (all of jabu.json, or the ones named)\n"
         "  remove <name>     remove a package\n"
         "  update            update Jabu to the latest version\n"
@@ -397,6 +399,9 @@ int main(int argc, char **argv) {
     }
     if (argc >= 2 && strcmp(argv[1], "install") == 0) return command_install(argc - 2, argv + 2);
     if (argc == 2 && strcmp(argv[1], "init") == 0) return command_init();
+    if ((argc == 3 || argc == 4) && strcmp(argv[1], "init") == 0) {
+        return command_init_template(argv[2], argc == 4 ? argv[3] : NULL);
+    }
     if (argc >= 3 && strcmp(argv[1], "remove") == 0) return command_remove(argc - 2, argv + 2);
 
     if (argc == 2 && (strcmp(argv[1], "version") == 0 || strcmp(argv[1], "--version") == 0)) {
@@ -420,6 +425,41 @@ int main(int argc, char **argv) {
         }
         snprintf(self, sizeof(self), "%s" DIR_SEPARATOR "jabu" EXE_SUFFIX, folder);
         return lsp_main(self, temp);
+    }
+
+    /* The scripts of jabu.json: "jabu start", or "jabu run start:prod" */
+    if (argc >= 2) {
+        static const char *commands[] = { "run", "build", "check", "info", "c", "ast", "tokens", "init",
+                                          "install", "remove", "version", "update", "lsp", NULL };
+        int known = 0;
+        for (int i = 0; commands[i] != NULL; i++) {
+            if (strcmp(argv[1], commands[i]) == 0) known = 1;
+        }
+        const char *script = NULL;
+        int first_extra = 0;
+        if (!known && argv[1][0] != '-') {
+            script = argv[1];
+            first_extra = 2;
+        } else if (argc >= 3 && strcmp(argv[1], "run") == 0 && argv[2][0] != '-' &&
+                   !file_exists(argv[2]) && !folder_exists(argv[2])) {
+            script = argv[2];
+            first_extra = 3;
+        }
+        if (script != NULL) {
+            char folder[1024];
+            char self[1100];
+            if (!own_folder(folder, sizeof(folder))) snprintf(folder, sizeof(folder), ".");
+            snprintf(self, sizeof(self), "%s" DIR_SEPARATOR "jabu" EXE_SUFFIX, folder);
+            int found = 0;
+            int status = package_script(self, script, argc - first_extra, argv + first_extra, &found);
+            if (found) return status;
+            char names[1024];
+            if (package_script_names(names, sizeof(names)) > 0) {
+                fprintf(stderr, "error: there is no %s '%s'. The scripts of jabu.json are: %s\n",
+                        known ? "file or script called" : "command or script called", script, names);
+                return 1;
+            }
+        }
     }
 
     /* "jabu run" and "jabu build" without a file mean the project of this folder */

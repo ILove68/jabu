@@ -1,0 +1,8 @@
+fn usar(f: fn(int): int): int {
+    return f(1)
+}
+
+fn main() {
+    let solta = fn(x) { return x }
+    print(usar(fn(a, b) { return a }))
+}
