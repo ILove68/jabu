@@ -16,7 +16,7 @@ FROM ghcr.io/jabulang/jabu:latest
 COPY . /app
 ```
 
-Pra rodar um arquivo específico em vez do projeto, coloca no fim: `CMD ["bot.jabu"]`.
+Pra rodar outro arquivo em vez do `main` do `jabu.json`, use a variável `MAIN` (`MAIN=bot/main.jabu`) ou coloque no fim do Dockerfile: `CMD ["bot/main.jabu"]`.
 
 Testando sem nem criar o Dockerfile:
 

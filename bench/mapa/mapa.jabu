@@ -1,0 +1,12 @@
+fn main() {
+    var contagem: {str: int} = {}
+    for i in 1 to 1000000 {
+        let chave = "item{i % 5000}"
+        contagem[chave] = (contagem.get(chave) ?? 0) + i
+    }
+    var soma = 0
+    for chave, valor in contagem {
+        soma = soma + valor % 1000
+    }
+    print("{contagem.length} {soma}")
+}

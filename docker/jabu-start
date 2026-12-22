@@ -1,7 +1,7 @@
 #!/bin/sh
 # Starts a Jabu project inside the container:
 #   1. installs the packages of jabu.json, when it has any
-#   2. runs the project (the "main" of jabu.json, or main.jabu), or the file given
+#   2. runs the file given, or the one in MAIN, or the project (the "main" of jabu.json, or main.jabu)
 #
 # jabu run passes SIGTERM on to the program, so docker stop and the host's stop button end it cleanly.
 set -e
@@ -11,7 +11,15 @@ if [ -f jabu.json ] && tr -d ' \t\r\n' < jabu.json | grep -q '"dependencies":{"'
     jabu install
 fi
 
+# What to run, from the strongest to the weakest:
+#   1. the file given to the container:      docker run ... jabu bot/main.jabu
+#   2. the MAIN variable, like on Discloud:  MAIN=bot/main.jabu
+#   3. the "main" of jabu.json, or main.jabu (that's what "." means)
 if [ $# -eq 0 ]; then
-    set -- .
+    if [ -n "$MAIN" ]; then
+        set -- "$MAIN"
+    else
+        set -- .
+    fi
 fi
 exec jabu run "$@"

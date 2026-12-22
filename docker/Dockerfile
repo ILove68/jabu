@@ -2,6 +2,7 @@
 #
 #   docker run --rm -v "$PWD":/app ghcr.io/jabulang/jabu              # runs the project in the folder
 #   docker run --rm -v "$PWD":/app ghcr.io/jabulang/jabu bot.jabu     # or one file
+#   docker run --rm -v "$PWD":/app -e MAIN=bot/main.jabu ghcr.io/jabulang/jabu
 #
 # It is built by .github/workflows/docker.yml for every release, for amd64 and arm64, from the
 # release's own files: put jabu-linux-x86_64.tar.gz and jabu-linux-arm64.tar.gz next to this file.

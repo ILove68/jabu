@@ -1,0 +1,174 @@
+{
+  "maquina": {
+    "sistema": "Linux x86_64",
+    "processador": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "nucleos": 2
+  },
+  "versoes": {
+    "Jabu": "jabu 1.7.0",
+    "C (gcc -O2)": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "Go": "go version go1.24.7 linux/amd64",
+    "Node": "v22.23.5",
+    "Bun": "1.4.4",
+    "Python": "Python 3.13.18"
+  },
+  "voltas": 10,
+  "testes": {
+    "fib": {
+      "nome": "fib(35): chamadas de função",
+      "resposta": "9227465",
+      "linhas": [
+        {
+          "linguagem": "Jabu",
+          "ms": 66.2,
+          "mb": 1.7,
+          "executavel_kb": 17
+        },
+        {
+          "linguagem": "C (gcc -O2)",
+          "ms": 28.1,
+          "mb": 1.6,
+          "executavel_kb": 16
+        },
+        {
+          "linguagem": "Go",
+          "ms": 66.2,
+          "mb": 1.8,
+          "executavel_kb": 2161
+        },
+        {
+          "linguagem": "Node",
+          "ms": 131.3,
+          "mb": 39.3
+        },
+        {
+          "linguagem": "Bun",
+          "ms": 109.3,
+          "mb": 19.0
+        },
+        {
+          "linguagem": "Python",
+          "ms": 1151.9,
+          "mb": 11.0
+        }
+      ]
+    },
+    "primos": {
+      "nome": "primos até 10 milhões: laços e lista",
+      "resposta": "664579",
+      "linhas": [
+        {
+          "linguagem": "Jabu",
+          "ms": 91.1,
+          "mb": 34.2,
+          "executavel_kb": 17
+        },
+        {
+          "linguagem": "C (gcc -O2)",
+          "ms": 53.9,
+          "mb": 11.2,
+          "executavel_kb": 16
+        },
+        {
+          "linguagem": "Go",
+          "ms": 63.5,
+          "mb": 11.6,
+          "executavel_kb": 2162
+        },
+        {
+          "linguagem": "Node",
+          "ms": 230.8,
+          "mb": 116.5
+        },
+        {
+          "linguagem": "Bun",
+          "ms": 208.7,
+          "mb": 105.0
+        },
+        {
+          "linguagem": "Python",
+          "ms": 2130.5,
+          "mb": 87.1
+        }
+      ]
+    },
+    "mapa": {
+      "nome": "1 milhão de textos num mapa",
+      "resposta": "5000 2000000",
+      "linhas": [
+        {
+          "linguagem": "Jabu",
+          "ms": 119.4,
+          "mb": 7.1,
+          "executavel_kb": 21
+        },
+        {
+          "linguagem": "C (gcc -O2)",
+          "ms": 100.7,
+          "mb": 2.1,
+          "executavel_kb": 16
+        },
+        {
+          "linguagem": "Go",
+          "ms": 87.3,
+          "mb": 6.9,
+          "executavel_kb": 2161
+        },
+        {
+          "linguagem": "Node",
+          "ms": 103.4,
+          "mb": 42.4
+        },
+        {
+          "linguagem": "Bun",
+          "ms": 136.1,
+          "mb": 27.5
+        },
+        {
+          "linguagem": "Python",
+          "ms": 278.2,
+          "mb": 11.5
+        }
+      ]
+    },
+    "ola": {
+      "nome": "só ligar e imprimir",
+      "resposta": "olá",
+      "linhas": [
+        {
+          "linguagem": "Jabu",
+          "ms": 1.3,
+          "mb": 1.2,
+          "executavel_kb": 16
+        },
+        {
+          "linguagem": "C (gcc -O2)",
+          "ms": 1.3,
+          "mb": 1.2,
+          "executavel_kb": 16
+        },
+        {
+          "linguagem": "Go",
+          "ms": 1.2,
+          "mb": 1.8,
+          "executavel_kb": 2162
+        },
+        {
+          "linguagem": "Node",
+          "ms": 25.1,
+          "mb": 36.4
+        },
+        {
+          "linguagem": "Bun",
+          "ms": 4.0,
+          "mb": 13.1
+        },
+        {
+          "linguagem": "Python",
+          "ms": 14.4,
+          "mb": 10.9
+        }
+      ]
+    }
+  }
+}

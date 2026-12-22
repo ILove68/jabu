@@ -1,3 +1,4 @@
 build/
 .offline-markdown-preview/
 docker/*.tar.gz
+bench/build/

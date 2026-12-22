@@ -1,0 +1,21 @@
+fn main() {
+    let limite = 10000000
+    var composto: [bool] = []
+    for i in 0 to limite {
+        composto.add(false)
+    }
+    var total = 0
+    var i = 2
+    while i <= limite {
+        if !composto[i] {
+            total = total + 1
+            var j = i * i
+            while j <= limite {
+                composto[j] = true
+                j = j + i
+            }
+        }
+        i = i + 1
+    }
+    print(total)
+}
