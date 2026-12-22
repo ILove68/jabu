@@ -13,6 +13,7 @@
 typedef struct { unsigned long low; unsigned long high; } JabuFileTime;
 void GetSystemTimeAsFileTime(JabuFileTime *time);
 void Sleep(unsigned long milliseconds);
+unsigned long long GetTickCount64(void);
 #endif
 
 static int64_t jabu_std__time__now(void) {
@@ -24,6 +25,18 @@ static int64_t jabu_std__time__now(void) {
 #else
     struct timespec now;
     clock_gettime(CLOCK_REALTIME, &now);
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+#endif
+}
+
+/* Milliseconds from a clock that only goes forward: it doesn't jump when
+   someone changes the system time, so it's the one for measuring. */
+static int64_t jabu_std__time__clock(void) {
+#ifdef _WIN32
+    return (int64_t)GetTickCount64();
+#else
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
     return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
 #endif
 }

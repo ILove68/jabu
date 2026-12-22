@@ -10,6 +10,8 @@ Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add th
 - Functions without a name, written where they are used: `http.get("/", fn(req: http.Request) { return http.text(200, "oi") })`. They see their parameters, the other functions and the modules, but not the variables around them; the error says so when one is used.
 - `||` and `&&` work as `or` and `and`.
 - A Docker image for every release, `ghcr.io/jabulang/jabu`, for amd64 and arm64: it installs the packages of `jabu.json` and runs the project. Two lines of Dockerfile put a Jabu project on any host with Docker.
+- `time.clock()`: a clock that only goes forward, for measuring. `time.since()` uses it when the start came from `clock()`, so a change in the system time doesn't break the count.
+- The `bench` folder: the same programs in Jabu, C, Go, Node, Bun and Python, and a script that checks they give the same answer before measuring time and memory.
 - Names can have accents: `let preço = 10`, `struct Usuário`. An emoji or a symbol in a name gets a clear error instead of a broken character.
 - `jabu info app.jabu` prints what each name is (for editors), and `--stdin` makes `check` and `info` read the file's text from standard input, so an editor can check a file that isn't saved yet. The VS Code extension 0.8 uses both to show errors while you type and types on hover.
 - A warning when a `pub struct` or `pub fn` of an imported file uses a struct that isn't `pub`, since whoever imports the file can't write that type.
