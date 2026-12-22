@@ -12,6 +12,9 @@ typedef struct {
     int had_error;
     int panic;
     int in_text;
+    FnDecl *anon;       /* the fn(...) { } written inside expressions; they join the file's functions at the end */
+    int anon_count;
+    int anon_capacity;
 } Parser;
 
 static void error_at(Parser *parser, Token token, const char *message) {
@@ -32,6 +35,16 @@ static void advance(Parser *parser) {
     for (;;) {
         parser->current = lexer_next(&parser->lexer);
         if (parser->current.kind != TOKEN_ERROR) break;
+        if ((unsigned char)parser->current.start[0] >= 0x80) {
+            /* an emoji or a symbol in a name (letters with accents are fine) */
+            if (!parser->panic) {
+                parser->had_error = 1;
+                fprintf(stderr, "%s:%d: error: '%.*s' can't be in a name: names use letters (with or without accents), numbers and _\n",
+                        parser->path, parser->current.line, parser->current.length, parser->current.start);
+            }
+            parser->panic = 1;
+            continue;
+        }
         error_at(parser, parser->current, "unexpected character");
     }
 }
@@ -285,6 +298,8 @@ static Expr *parse_struct_literal(Parser *parser) {
     return expr;
 }
 
+static Expr *parse_anon_fn(Parser *parser);
+
 static Expr *parse_primary(Parser *parser) {
     if (match(parser, TOKEN_INT)) return new_expr(parser, EXPR_INT, parser->previous);
     if (match(parser, TOKEN_STRING)) return parse_string(parser);
@@ -294,6 +309,7 @@ static Expr *parse_primary(Parser *parser) {
         if (starts_struct_literal(parser)) return parse_struct_literal(parser);
         return new_expr(parser, EXPR_NAME, parser->previous);
     }
+    if (match(parser, TOKEN_FN)) return parse_anon_fn(parser);
 
     if (match(parser, TOKEN_LPAREN)) {
         Expr *inner = parse_expr(parser);
@@ -773,12 +789,44 @@ static void parse_import(Parser *parser, Import *import) {
     }
 }
 
+static Block parse_block(Parser *parser);
+static Token parse_type(Parser *parser);
+static void parse_fn_rest(Parser *parser, FnDecl *fn);
+
 static void parse_fn(Parser *parser, FnDecl *fn) {
     expect(parser, TOKEN_IDENT, "expected a function name after 'fn'");
     fn->name = parser->previous;
     fn->path = parser->path;
-
     expect(parser, TOKEN_LPAREN, "expected '(' after the function name");
+    parse_fn_rest(parser, fn);
+}
+
+/* fn(req: Request) { ... } in the middle of the code. It becomes a normal function with a hidden
+   name, and the expression is just that name, like passing a named function. It sees only its
+   parameters, the functions and the modules, not the variables around it. */
+static Expr *parse_anon_fn(Parser *parser) {
+    Token at = parser->previous;
+    FnDecl fn;
+    memset(&fn, 0, sizeof(fn));
+    fn.path = parser->path;
+    fn.is_anon = 1;
+
+    char *name = arena_alloc(parser->arena, 32);
+    snprintf(name, 32, "__fn%d_%d", parser->anon_count + 1, at.line);
+    fn.name = at;
+    fn.name.kind = TOKEN_IDENT;
+    fn.name.start = name;
+    fn.name.length = (int)strlen(name);
+
+    expect(parser, TOKEN_LPAREN, "expected '(' after 'fn'");
+    parse_fn_rest(parser, &fn);
+
+    parser->anon = grow(parser, parser->anon, parser->anon_count, &parser->anon_capacity, sizeof(FnDecl));
+    parser->anon[parser->anon_count++] = fn;
+    return new_expr(parser, EXPR_NAME, fn.name);
+}
+
+static void parse_fn_rest(Parser *parser, FnDecl *fn) {
     int capacity = 0;
     if (!check(parser, TOKEN_RPAREN)) {
         do {
@@ -858,6 +906,12 @@ int parse_program(const char *source, const char *path, Arena *arena, Program *p
             }
         }
         parser.panic = 0;
+    }
+
+    /* the fn(...) { } written inside the code join the functions of the file */
+    for (int i = 0; i < parser.anon_count; i++) {
+        program->fns = grow(&parser, program->fns, program->fn_count, &capacity, sizeof(FnDecl));
+        program->fns[program->fn_count++] = parser.anon[i];
     }
 
     return !parser.had_error;

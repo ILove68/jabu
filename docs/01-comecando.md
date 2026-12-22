@@ -1,5 +1,7 @@
 # Começando
 
+<!-- description: Como instalar a Jabu no Windows, Linux, Mac e Termux, escrever o primeiro programa e usar os comandos run, build, check e init. -->
+
 ## Instalando
 
 No **Windows**, abre o PowerShell e cola:

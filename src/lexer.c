@@ -125,6 +125,15 @@ static int is_name_start(char c) {
     return isalpha((unsigned char)c) || c == '_';
 }
 
+/* "ação", "preço", "usuário": the letters with accents of Portuguese and Spanish (À to ÿ, which in
+   UTF-8 are 0xC3 followed by one more byte) can be in names. gcc, clang, tcc and mingw all accept
+   them in C names too. ×  and ÷ are not letters. */
+static int accented(const char *at) {
+    if ((unsigned char)at[0] != 0xC3) return 0;   /* only then is there a second byte to look at */
+    unsigned char second = (unsigned char)at[1];
+    return second >= 0x80 && second <= 0xBF && second != 0x97 && second != 0xB7;
+}
+
 static int is_name_char(char c) {
     return isalnum((unsigned char)c) || c == '_';
 }
@@ -185,10 +194,16 @@ Token lexer_next(Lexer *lexer) {
         return make_token(lexer, TOKEN_INT, length);
     }
 
-    if (is_name_start(c)) {
-        int length = 1;
-        while (is_name_char(lexer->current[length])) {
-            length++;
+    if (is_name_start(c) || accented(lexer->current)) {
+        int length = accented(lexer->current) ? 2 : 1;
+        for (;;) {
+            if (is_name_char(lexer->current[length])) {
+                length++;
+            } else if (accented(lexer->current + length)) {
+                length += 2;
+            } else {
+                break;
+            }
         }
         return make_token(lexer, keyword_or_ident(lexer->current, length), length);
     }
@@ -222,7 +237,23 @@ Token lexer_next(Lexer *lexer) {
         case '!': return one_or_two(lexer, TOKEN_BANG, TOKEN_BANG_EQUAL);
         case '<': return one_or_two(lexer, TOKEN_LESS, TOKEN_LESS_EQUAL);
         case '>': return one_or_two(lexer, TOKEN_GREATER, TOKEN_GREATER_EQUAL);
+        /* || and && are the same as or and and, for whoever comes from JS, C or Java */
+        case '|':
+            if (lexer->current[1] == '|') return make_token(lexer, TOKEN_OR, 2);
+            break;
+        case '&':
+            if (lexer->current[1] == '&') return make_token(lexer, TOKEN_AND, 2);
+            break;
     }
 
-    return make_token(lexer, TOKEN_ERROR, 1);
+    /* a letter with an accent or an emoji is 2 to 4 bytes: the error shows it whole */
+    unsigned char first = (unsigned char)c;
+    int length = first >= 0xF0 ? 4 : first >= 0xE0 ? 3 : first >= 0xC0 ? 2 : 1;
+    for (int i = 1; i < length; i++) {
+        if (((unsigned char)lexer->current[i] & 0xC0) != 0x80) {
+            length = i;
+            break;
+        }
+    }
+    return make_token(lexer, TOKEN_ERROR, length);
 }

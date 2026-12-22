@@ -1,0 +1,11 @@
+fn main() {
+    let a = 1
+    let b = 2
+    if a == 1 || b == 5 {
+        print("ou ok")
+    }
+    if a == 1 && b == 2 && !(a == b) {
+        print("e ok")
+    }
+    print(a == 2 || b == 2 and true)
+}

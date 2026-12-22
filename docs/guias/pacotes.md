@@ -75,7 +75,9 @@ fn main() {
 
 Quando lançar uma versão nova, adiciona mais uma linha em `versions` com o commit novo.
 
+Depois que o pull request é aceito, o pacote aparece sozinho em [jabu.vinipires.dev/marketplace](https://jabu.vinipires.dev/marketplace/), com uma página só dele, com o comando de instalar e o README. Pode levar até meia hora.
+
 ## Dicas
 
 - Se algo pode dar errado, mostra no tipo (`! str`) em vez de só dar `print`. Assim quem usa decide o que fazer.
-- Coloca exemplos no README, que é a primeira coisa que as pessoas leem.
+- Coloca exemplos no README, que é a primeira coisa que as pessoas leem. Ele vira a página do pacote no marketplace, e os blocos de código com ` ```jabu ` ganham cor.

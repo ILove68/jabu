@@ -328,6 +328,7 @@ static void usage(void) {
         "  run [file]        build and run the program (no file: the project in jabu.json)\n"
         "  build [file]      build the program into build/\n"
         "  check [file]      look for errors without building\n"
+        "  info file         what each name in the file is, for editors (add --stdin to read the text)\n"
         "  init              create jabu.json and main.jabu here\n"
         "  install [name]    install packages (all of jabu.json, or the ones named)\n"
         "  remove <name>     remove a package\n"
@@ -338,10 +339,47 @@ static void usage(void) {
 }
 
 
+/* Everything on standard input: the text the editor has open, saved or not. */
+static char *read_stdin(void) {
+    size_t size = 0, capacity = 1 << 16;
+    char *text = malloc(capacity);
+    if (text == NULL) return NULL;
+    size_t got;
+    while ((got = fread(text + size, 1, capacity - size - 1, stdin)) > 0) {
+        size += got;
+        if (capacity - size < 1024) {
+            capacity *= 2;
+            char *bigger = realloc(text, capacity);
+            if (bigger == NULL) {
+                free(text);
+                return NULL;
+            }
+            text = bigger;
+        }
+    }
+    text[size] = '\0';
+    return text;
+}
+
 int main(int argc, char **argv) {
 #ifdef _WIN32
     SetConsoleOutputCP(65001);
 #endif
+    /* --stdin: the main file's text comes from standard input (used by the VS Code extension).
+       The path still says where the file is, for its imports and the messages. */
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--stdin") == 0) {
+            char *text = read_stdin();
+            if (text == NULL) {
+                fprintf(stderr, "error: could not read standard input\n");
+                return 1;
+            }
+            module_main_source(text);
+            for (int j = i; j < argc - 1; j++) argv[j] = argv[j + 1];
+            argc--;
+            break;
+        }
+    }
     if (argc >= 2 && strcmp(argv[1], "install") == 0) return command_install(argc - 2, argv + 2);
     if (argc == 2 && strcmp(argv[1], "init") == 0) return command_init();
     if (argc >= 3 && strcmp(argv[1], "remove") == 0) return command_remove(argc - 2, argv + 2);
@@ -373,7 +411,8 @@ int main(int argc, char **argv) {
     }
 
     if (strcmp(command, "run") != 0 && strcmp(command, "build") != 0 && strcmp(command, "c") != 0 &&
-        strcmp(command, "ast") != 0 && strcmp(command, "tokens") != 0 && strcmp(command, "check") != 0) {
+        strcmp(command, "ast") != 0 && strcmp(command, "tokens") != 0 && strcmp(command, "check") != 0 &&
+        strcmp(command, "info") != 0) {
         fprintf(stderr, "error: unknown command '%s'\n\n", command);
         usage();
         return 1;
@@ -398,7 +437,12 @@ int main(int argc, char **argv) {
 
     if (load_program(path, &arena, &program)) {
         char took[32];
-        if (strcmp(command, "check") == 0) {
+        if (strcmp(command, "info") == 0) {
+            /* for the editor: errors on stderr, and on stdout what each name is */
+            codegen_info(module_main_text(), stdout);
+            status = codegen_c(&program, path, NULL) ? 0 : 1;
+            codegen_info_flush();
+        } else if (strcmp(command, "check") == 0) {
             status = codegen_c(&program, path, NULL) ? 0 : 1;
             format_time(now_seconds() - start, took, sizeof(took));
             if (status == 0) fprintf(stderr, "No errors in %s (%s)\n", path, took);

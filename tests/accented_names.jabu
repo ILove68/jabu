@@ -1,0 +1,18 @@
+struct Usuário {
+    nome: str
+    idade: int
+}
+
+fn preço_final(preço: int, desconto: int) {
+    return preço - desconto
+}
+
+fn main() {
+    let ação = "cadastro"
+    let usuário = Usuário { nome: "João", idade: 30 }
+    print("{ação}: {usuário.nome}, {usuário.idade} anos")
+    print(preço_final(100, 15))
+    var números = [1, 2, 3]
+    números.add(4)
+    print(números.length)
+}

@@ -13,6 +13,8 @@ fn main() {
 
 Use `let` pra um valor que não muda e `var` pra um que vai mudar. Se você tentar mudar um `let`, a Jabu avisa antes de rodar.
 
+Os nomes podem ter acento: `let preço = 10`, `var ação = "salvar"`, `struct Usuário`. Só não podem ter espaço, emoji ou símbolo, e não podem começar com número.
+
 Você não precisa dizer o tipo, a Jabu descobre sozinha. Mas pode, se quiser deixar claro:
 
 ```jabu
@@ -50,7 +52,7 @@ fn main() {
 }
 ```
 
-Pra comparar: `==`, `!=`, `<`, `<=`, `>` e `>=`. Pra juntar condições: `and`, `or` e `!` (não).
+Pra comparar: `==`, `!=`, `<`, `<=`, `>` e `>=`. Pra juntar condições: `and`, `or` e `!` (não). Quem vem de JavaScript ou C também pode escrever `&&` e `||`, que é a mesma coisa.
 
 ```jabu
 fn main() {

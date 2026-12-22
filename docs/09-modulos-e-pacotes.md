@@ -35,6 +35,8 @@ fn main() {
 
 Só o que tem `pub` pode ser usado de outro arquivo. O `segredo` ali fica só pro `matematica.jabu`.
 
+Se uma struct ou função `pub` usa uma struct sem `pub` (num campo, num parâmetro ou no retorno), a Jabu avisa: quem importa o arquivo receberia um valor de um tipo que não consegue nem escrever. A solução é colocar `pub` na outra struct também.
+
 O caminho é relativo ao arquivo que está importando, sem o `.jabu`:
 
 ```

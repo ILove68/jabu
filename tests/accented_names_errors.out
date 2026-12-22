@@ -1,0 +1,1 @@
+tests/accented_names_errors.jabu:2: error: '😀' can't be in a name: names use letters (with or without accents), numbers and _

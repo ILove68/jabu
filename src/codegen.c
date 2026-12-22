@@ -47,6 +47,7 @@ typedef struct {
     const Expr *hoisted[64];  /* "x?" and "catch { }" already computed before the statement */
     int hoisted_id[64];
     int hoisted_count;
+    int in_anon;              /* checking a fn(...) { } written inside other code */
 } Gen;
 
 static const Program *current_program;
@@ -614,7 +615,8 @@ static Type type_from_token(Gen *gen, Token token) {
     Hint hint;
     hint_start(&hint);
     static const char *basic_types[] = { "int", "bool", "str" };
-    hint_add_list(&hint, token, basic_types, 3);
+    /* "Pont" is a struct name written wrong, never int */
+    if (!(token.length > 0 && token.start[0] >= 'A' && token.start[0] <= 'Z')) hint_add_list(&hint, token, basic_types, 3);
     for (int i = 0; i < gen->program->struct_count; i++) {
         Token name = gen->program->structs[i].name;
         if (memchr(name.start, '.', (size_t)name.length) == NULL) hint_add(&hint, token.start, token.length, name.start, name.length);
@@ -679,6 +681,12 @@ static void unknown_name(Gen *gen, int line, Token name, int is_call) {
     for (int i = 0; i < gen->local_count; i++) {
         hint_add(&hint, name.start, name.length, gen->locals[i].name.start, gen->locals[i].name.length);
     }
+    if (gen->in_anon && hint.best[0] == '\0') {
+        /* most likely a variable of the code around the fn(...) { } */
+        error(gen, line, "unknown name '%s'%s", text(name, 0),
+              ". A fn(...) { } written inside other code can't use the variables around it: pass it as a parameter");
+        return;
+    }
     error(gen, line, is_call ? "unknown function '%s'%s" : "unknown name '%s'%s", text(name, 0), hint_text(&hint));
 }
 
@@ -700,7 +708,96 @@ static Type type_of_fn(Gen *gen, const FnDecl *fn) {
     return fn_type_of(params, fn->param_count, result);
 }
 
+
+/* Hover in the editor: what each name of the open file is. See codegen_info in codegen.h. */
+typedef struct {
+    int line, col, length;
+    char text[200];
+} Info;
+
+static const char *info_text = NULL;
+static FILE *info_out = NULL;
+static Info *infos = NULL;
+static int info_count = 0;
+static int info_capacity = 0;
+
+void codegen_info(const char *text, FILE *out) {
+    info_text = text;
+    info_out = out;
+}
+
+static void info(Token name, const char *what) {
+    if (info_out == NULL || info_text == NULL || name.length <= 0) return;
+    size_t size = strlen(info_text);
+    if (name.start < info_text || name.start >= info_text + size) return;   /* not written in this file */
+    const char *line_start = name.start;
+    while (line_start > info_text && line_start[-1] != '\n') line_start--;
+    int col = (int)(name.start - line_start);
+    for (int i = 0; i < info_count; i++) {
+        if (infos[i].line == name.line && infos[i].col == col) {
+            snprintf(infos[i].text, sizeof(infos[i].text), "%s", what);
+            return;
+        }
+    }
+    if (info_count == info_capacity) {
+        int capacity = info_capacity == 0 ? 256 : info_capacity * 2;
+        Info *bigger = realloc(infos, sizeof(Info) * (size_t)capacity);
+        if (bigger == NULL) return;
+        infos = bigger;
+        info_capacity = capacity;
+    }
+    Info *item = &infos[info_count++];
+    item->line = name.line;
+    item->col = col;
+    item->length = name.length;
+    snprintf(item->text, sizeof(item->text), "%s", what);
+}
+
+void codegen_info_flush(void) {
+    if (info_out == NULL) return;
+    for (int i = 0; i < info_count; i++) {
+        fprintf(info_out, "{\"line\":%d,\"col\":%d,\"length\":%d,\"text\":\"", infos[i].line, infos[i].col, infos[i].length);
+        for (const char *c = infos[i].text; *c; c++) {
+            if (*c == '"' || *c == '\\') fputc('\\', info_out);
+            if ((unsigned char)*c >= 0x20) fputc(*c, info_out);
+        }
+        fputs("\"}\n", info_out);
+    }
+    free(infos);
+    infos = NULL;
+    info_count = info_capacity = 0;
+}
+
+/* "nome: str" */
+static void info_value(Token name, Type type, const char *kind) {
+    if (info_out == NULL || type == TYPE_ERROR) return;
+    char what[200];
+    snprintf(what, sizeof(what), "%s%.*s: %s", kind, name.length, name.start, type_name(type));
+    info(name, what);
+}
+
+/* "fn dobro(x: int): int" */
+static Type fn_result(Gen *gen, const FnDecl *fn);
+static Token last_part(Token name);
+static void info_fn(Gen *gen, Token at, const FnDecl *fn) {
+    if (info_out == NULL) return;
+    char what[200];
+    Token short_name = last_part(fn->name);
+    int used = snprintf(what, sizeof(what), "fn %.*s(", fn->is_anon ? 0 : short_name.length, short_name.start);
+    for (int i = 0; i < fn->param_count && used < (int)sizeof(what); i++) {
+        used += snprintf(what + used, sizeof(what) - (size_t)used, "%s%.*s: %.*s", i ? ", " : "",
+                         fn->params[i].name.length, fn->params[i].name.start, fn->params[i].type.length, fn->params[i].type.start);
+    }
+    Type result = fn_result(gen, fn);
+    if (used < (int)sizeof(what)) {
+        if (result == TYPE_VOID || result == TYPE_ERROR) snprintf(what + used, sizeof(what) - (size_t)used, ")");
+        else snprintf(what + used, sizeof(what) - (size_t)used, "): %s", type_name(result));
+    }
+    info(at, what);
+}
+
 static void declare(Gen *gen, Token name, Type type, int is_var) {
+    info_value(name, type, is_var ? "var " : "");
     for (int i = gen->local_count - 1; i >= 0 && gen->locals[i].depth == gen->depth; i--) {
         if (same_name(gen->locals[i].name, name)) {
             error(gen, name.line, "'%s' is already defined here%s", text(name, 0), "");
@@ -877,7 +974,9 @@ static Type check_field(Gen *gen, const Expr *expr) {
             error(gen, name.line, "%s%s", what, hint_text(&hint));
             return TYPE_ERROR;
         }
-        return type_from_token(gen, field->type);
+        Type type = type_from_token(gen, field->type);
+        info_value(name, type, "");
+        return type;
     }
 
     if (is_map(object)) {
@@ -1033,6 +1132,32 @@ static Type check_method(Gen *gen, const Expr *expr) {
 }
 
 /* Calling a value of a function type, like f(2) with f: fn(int): int. */
+/* Memory the checks keep until the compiler ends (the rewritten app.start() and { } calls). */
+static void **kept = NULL;
+static int kept_count = 0;
+static int kept_capacity = 0;
+
+static void free_kept(void) {
+    for (int i = 0; i < kept_count; i++) free(kept[i]);
+    free(kept);
+    kept = NULL;
+    kept_count = kept_capacity = 0;
+}
+
+static void *keep_alloc(size_t size) {
+    if (kept_count == kept_capacity) {
+        int capacity = kept_capacity == 0 ? 16 : kept_capacity * 2;
+        void **bigger = realloc(kept, sizeof(void *) * (size_t)capacity);
+        if (bigger == NULL) return NULL;
+        if (kept == NULL) atexit(free_kept);
+        kept = bigger;
+        kept_capacity = capacity;
+    }
+    void *memory = malloc(size);
+    if (memory != NULL) kept[kept_count++] = memory;
+    return memory;
+}
+
 /* novo_cliente({ token: t }): where a struct is expected, "{ name: value }" is that struct,
    as if it were written Opcoes { token: t }. Everywhere else it stays a map, as before. */
 static void as_struct(Gen *gen, const Expr *value, Type wanted) {
@@ -1043,7 +1168,7 @@ static void as_struct(Gen *gen, const Expr *value, Type wanted) {
         if (value->keys[i]->kind != EXPR_NAME) return;   /* {"token": t} stays a map */
     }
     Expr *expr = (Expr *)value;
-    Token *names = malloc(sizeof(Token) * (size_t)(expr->arg_count > 0 ? expr->arg_count : 1));
+    Token *names = keep_alloc(sizeof(Token) * (size_t)(expr->arg_count > 0 ? expr->arg_count : 1));
     if (names == NULL) return;
     for (int i = 0; i < expr->arg_count; i++) names[i] = expr->keys[i]->token;
     int line = expr->token.line;
@@ -1153,6 +1278,7 @@ static Type fn_result(Gen *gen, const FnDecl *fn) {
     gen->hoisted_count = 0;
     gen->catch_root = NULL;
     gen->return_type = TYPE_INFER;
+    gen->in_anon = fn->is_anon;
     int outer = infer_current;
     infer_current = index;
 
@@ -1230,8 +1356,10 @@ static int struct_method(Gen *gen, Expr *expr, Type object) {
         return 0;
     }
 
+    info_fn(gen, method, found);
+
     /* rewrite app.start(x) as start(app, x) */
-    Expr **args = malloc(sizeof(Expr *) * (size_t)(expr->arg_count + 1));
+    Expr **args = keep_alloc(sizeof(Expr *) * (size_t)(expr->arg_count + 1));
     if (args == NULL) return 0;
     args[0] = field->left;
     for (int i = 0; i < expr->arg_count; i++) args[i + 1] = expr->args[i];
@@ -1270,6 +1398,7 @@ static Type check_call(Gen *gen, const Expr *expr) {
 
     Local *local = find_local(gen, name);
     if (local != NULL) {
+        if (local->type == TYPE_ERROR) return TYPE_ERROR;   /* already reported where it was made */
         if (is_fn(local->type)) return check_value_call(gen, expr, local->type);
         error(gen, line, "'%s' is %s, not a function", text(name, 0), type_name(local->type));
         return TYPE_ERROR;
@@ -1320,6 +1449,7 @@ static Type check_call(Gen *gen, const Expr *expr) {
         unknown_name(gen, line, name, 1);
         return TYPE_ERROR;
     }
+    info_fn(gen, name, fn);
     if (fn->param_count != expr->arg_count) {
         int self = is_method_call(expr);   /* app.start(x): the app doesn't count */
         int wanted = fn->param_count - self;
@@ -1361,9 +1491,15 @@ static Type check_expr(Gen *gen, const Expr *expr) {
 
         case EXPR_NAME: {
             Local *local = find_local(gen, expr->token);
-            if (local != NULL) return local->type;
+            if (local != NULL) {
+                info_value(expr->token, local->type, local->is_var ? "var " : "");
+                return local->type;
+            }
             const FnDecl *fn = find_fn(gen, expr->token);
-            if (fn != NULL) return type_of_fn(gen, fn);
+            if (fn != NULL) {
+                if (!fn->is_anon) info_fn(gen, expr->token, fn);
+                return type_of_fn(gen, fn);
+            }
             if (token_is(expr->token, "print") || token_is(expr->token, "input")) {
                 error(gen, line, "'%s' can only be called, not used as a value%s", text(expr->token, 0), "");
                 return TYPE_ERROR;
@@ -1595,7 +1731,10 @@ static Type check_expr(Gen *gen, const Expr *expr) {
             for (int i = 0; i < expr->arg_count; i++) {
                 Token name = expr->names[i];
                 const Param *field = find_field(decl, name);
-                if (field != NULL) as_struct(gen, expr->args[i], type_from_token(gen, field->type));
+                if (field != NULL) {
+                    as_struct(gen, expr->args[i], type_from_token(gen, field->type));
+                    info_value(name, type_from_token(gen, field->type), "");
+                }
                 Type given = check_expr(gen, expr->args[i]);
                 if (field == NULL) {
                     Hint hint;
@@ -2769,6 +2908,24 @@ static int check_structs(Gen *gen) {
         const StructDecl *decl = &program->structs[i];
         Token name = decl->name;
         gen->path = decl->path;
+        if (info_out != NULL) {
+            char what[200];
+            Token short_name = last_part(name);
+            int used = snprintf(what, sizeof(what), "struct %.*s { ", short_name.length, short_name.start);
+            for (int f = 0; f < decl->field_count && used < (int)sizeof(what); f++) {
+                used += snprintf(what + used, sizeof(what) - (size_t)used, "%s%.*s: %.*s", f ? ", " : "",
+                                 decl->fields[f].name.length, decl->fields[f].name.start,
+                                 decl->fields[f].type.length, decl->fields[f].type.start);
+            }
+            if (used < (int)sizeof(what)) snprintf(what + used, sizeof(what) - (size_t)used, " }");
+            info(name, what);
+            for (int f = 0; f < decl->field_count; f++) {
+                char field[200];
+                snprintf(field, sizeof(field), "%.*s: %.*s", decl->fields[f].name.length, decl->fields[f].name.start,
+                         decl->fields[f].type.length, decl->fields[f].type.start);
+                info(decl->fields[f].name, field);
+            }
+        }
 
         int last = 0;
         for (int c = 0; c < name.length; c++) {
@@ -3293,6 +3450,8 @@ static void emit_functions(Gen *gen) {
         gen->local_count = 0;
         gen->depth = 0;
         gen->return_type = fn_result(gen, fn);
+        gen->in_anon = fn->is_anon;
+        if (!fn->is_anon) info_fn(gen, fn->name, fn);
 
         emit_signature(gen, fn);
         fprintf(out, " {\n");
@@ -3312,6 +3471,78 @@ static void emit_functions(Gen *gen) {
         }
         end_scope(gen);
         fprintf(out, "}\n\n");
+    }
+}
+
+
+/* A pub struct or pub fn of a package that uses a struct the package didn't mark pub:
+   the people using the package get values of a type they can't even write. */
+static const StructDecl *private_struct_in(Gen *gen, Type type, const char *path, int depth) {
+    if (depth > 8 || type == TYPE_ERROR) return NULL;
+    if (is_struct(type)) {
+        const StructDecl *decl = struct_of(type);
+        int same_file = decl->path == path || (decl->path != NULL && path != NULL && strcmp(decl->path, path) == 0);
+        return same_file && !decl->is_pub ? decl : NULL;
+    }
+    const StructDecl *found = NULL;
+    if (is_list(type)) found = private_struct_in(gen, elem_of(type), path, depth + 1);
+    else if (is_map(type)) {
+        found = private_struct_in(gen, key_of(type), path, depth + 1);
+        if (found == NULL) found = private_struct_in(gen, value_of(type), path, depth + 1);
+    } else if (is_opt(type)) found = private_struct_in(gen, inner_of(type), path, depth + 1);
+    else if (is_res(type)) {
+        found = private_struct_in(gen, ok_of(type), path, depth + 1);
+        if (found == NULL) found = private_struct_in(gen, fail_of(type), path, depth + 1);
+    } else if (is_fn(type)) {
+        const FnType *fn = &fn_types[type - TYPE_FN];
+        for (int i = 0; i < fn->param_count && found == NULL; i++) found = private_struct_in(gen, fn->params[i], path, depth + 1);
+        if (found == NULL) found = private_struct_in(gen, fn->result, path, depth + 1);
+    }
+    return found;
+}
+
+static void warn_private(Gen *gen, const char *path, int line, const char *what, const StructDecl *decl) {
+    Token name = last_part(decl->name);
+    fprintf(stderr, "%s:%d: warning: %s uses the struct '%.*s', which is not pub, so who imports this file can't write its type. "
+                    "Mark it 'pub struct %.*s'\n",
+            path, line, what, name.length, name.start, name.length, name.start);
+    (void)gen;
+}
+
+/* Only for the files other files import: in the program itself nobody else sees the types. */
+static void check_public_types(Gen *gen, const char *main_path) {
+    const Program *program = gen->program;
+    for (int i = 0; i < program->struct_count; i++) {
+        const StructDecl *decl = &program->structs[i];
+        if (!decl->is_pub || decl->path == NULL || (main_path != NULL && strcmp(decl->path, main_path) == 0)) continue;
+        if (strncmp(decl->path, "jabu/", 5) == 0 || strncmp(decl->path, "std/", 4) == 0) continue;
+        gen->path = decl->path;
+        for (int f = 0; f < decl->field_count; f++) {
+            const StructDecl *hidden = private_struct_in(gen, type_from_token(gen, decl->fields[f].type), decl->path, 0);
+            if (hidden == NULL) continue;
+            char what[200];
+            Token owner = last_part(decl->name);
+            snprintf(what, sizeof(what), "the pub struct '%.*s', in its field '%.*s',", owner.length, owner.start,
+                     decl->fields[f].name.length, decl->fields[f].name.start);
+            warn_private(gen, decl->path, decl->fields[f].name.line, what, hidden);
+        }
+    }
+    for (int i = 0; i < program->fn_count; i++) {
+        const FnDecl *fn = &program->fns[i];
+        if (!fn->is_pub || fn->is_extern || fn->path == NULL || (main_path != NULL && strcmp(fn->path, main_path) == 0)) continue;
+        if (strncmp(fn->path, "jabu/", 5) == 0 || strncmp(fn->path, "std/", 4) == 0) continue;
+        gen->path = fn->path;
+        Token name = last_part(fn->name);
+        char what[200];
+        snprintf(what, sizeof(what), "the pub fn '%.*s'", name.length, name.start);
+        const StructDecl *hidden = NULL;
+        for (int p = 0; p < fn->param_count && hidden == NULL; p++) {
+            hidden = private_struct_in(gen, type_from_token(gen, fn->params[p].type), fn->path, 0);
+        }
+        if (hidden == NULL && fn->has_return_type) {
+            hidden = private_struct_in(gen, type_from_token(gen, fn->return_type), fn->path, 0);
+        }
+        if (hidden != NULL) warn_private(gen, fn->path, fn->name.line, what, hidden);
     }
 }
 
@@ -3360,6 +3591,7 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
     opt_type_count = 0;
     res_type_count = 0;
     if (!check_structs(&gen)) return 0;
+    check_public_types(&gen, main_fn != NULL ? main_fn->path : path);
 
 #ifdef _WIN32
     FILE *sink = fopen("NUL", "w");

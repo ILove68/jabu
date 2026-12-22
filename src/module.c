@@ -614,12 +614,29 @@ static void rename_declarations(Module *module) {
     }
 }
 
+/* The editor sends the text of the file it has open, which may not be saved yet. */
+static char *main_text = NULL;
+
+void module_main_source(char *text) {
+    main_text = text;
+}
+
+const char *module_main_text(void) {
+    return module_count > 0 ? modules[0].source : NULL;
+}
+
 int load_program(const char *path, Arena *program_arena, Program *program) {
     arena = program_arena;
     had_error = 0;
     module_count = 0;
 
     char *full = full_path(path);
+    if (full == NULL && main_text != NULL) {
+        /* the editor's text of a file that isn't on disk yet */
+        size_t size = strlen(path) + 1;
+        full = malloc(size);
+        if (full != NULL) memcpy(full, path, size);
+    }
     if (full == NULL) {
         fprintf(stderr, "error: could not read %s\n", path);
         return 0;
@@ -644,6 +661,9 @@ int load_program(const char *path, Arena *program_arena, Program *program) {
                 module->source[0] = '\0';
                 for (int l = 0; lines != NULL && lines[l] != NULL; l++) strcat(module->source, lines[l]);
             }
+        } else if (i == 0 && main_text != NULL) {
+            module->source = main_text;
+            main_text = NULL;
         } else {
             module->source = read_file(module->path);
         }

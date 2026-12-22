@@ -1,0 +1,43 @@
+import jabu/http
+
+struct Comando {
+    nome: str
+    executar: fn(str): str
+}
+
+fn aplicar(f: fn(int): int, valor: int): int {
+    return f(valor)
+}
+
+fn main() {
+    print(aplicar(fn(x: int) { return x * 2 }, 21))
+    print(aplicar(fn(x: int): int {
+        let y = x + 1
+        return y * y
+    }, 4))
+
+    let gritar = fn(texto: str) { return texto.upper() + "!" }
+    print(gritar("oi"))
+
+    let c = Comando { nome: "eco", executar: fn(t: str) { return "eco: {t}" } }
+    print(c.executar("olá"))
+
+    let comandos = [
+        Comando { nome: "a", executar: fn(t: str) { return "A {t}" } },
+        Comando { nome: "b", executar: fn(t: str) { return "B {t}" } },
+    ]
+    for cmd in comandos {
+        print(cmd.executar(cmd.nome))
+    }
+
+    let rota = http.get("/", fn(req: http.Request) {
+        return http.text(200, "olá de {req.path}")
+    })
+    print(rota.path)
+
+    let dentro = fn(n: int) {
+        let interna = fn(m: int) { return m + 100 }
+        return interna(n)
+    }
+    print(dentro(1))
+}

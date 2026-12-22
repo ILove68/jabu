@@ -89,8 +89,17 @@ int run_process(char *const args[]) {
     return -1;
 }
 
+static volatile pid_t jabu_child = 0;
+
+/* docker stop, systemd and hosts like Discloud send SIGTERM only to jabu: pass it on to the program,
+   so it can end by itself, and jabu still cleans up after. */
+static void jabu_pass_on(int number) {
+    if (jabu_child > 0) kill(jabu_child, number);
+}
+
 /* Like run_process, but Ctrl+C stops only the program: jabu waits and cleans up after it.
-   SIGINT is ignored only in jabu, after the fork, so the program still gets it. */
+   SIGINT is ignored only in jabu, after the fork, so the program still gets it from the terminal.
+   SIGTERM and SIGHUP are passed on to the program. */
 int run_program(char *const args[]) {
     fflush(stdout);
     fflush(stderr);
@@ -105,12 +114,17 @@ int run_program(char *const args[]) {
         _exit(127);
     }
 
-    struct sigaction ignore, old_int, old_term;
+    jabu_child = pid;
+    struct sigaction ignore, pass_on, old_int, old_term, old_hup;
     memset(&ignore, 0, sizeof(ignore));
     ignore.sa_handler = SIG_IGN;
     sigemptyset(&ignore.sa_mask);
+    memset(&pass_on, 0, sizeof(pass_on));
+    pass_on.sa_handler = jabu_pass_on;
+    sigemptyset(&pass_on.sa_mask);
     sigaction(SIGINT, &ignore, &old_int);
-    sigaction(SIGTERM, &ignore, &old_term);
+    sigaction(SIGTERM, &pass_on, &old_term);
+    sigaction(SIGHUP, &pass_on, &old_hup);
 
     int status;
     int waited;
@@ -118,8 +132,10 @@ int run_program(char *const args[]) {
         waited = waitpid(pid, &status, 0);
     } while (waited < 0 && errno == EINTR);
 
+    jabu_child = 0;
     sigaction(SIGINT, &old_int, NULL);
     sigaction(SIGTERM, &old_term, NULL);
+    sigaction(SIGHUP, &old_hup, NULL);
     if (waited < 0) return -1;
     if (WIFEXITED(status)) return WEXITSTATUS(status);
     if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);   /* Ctrl+C gives 130, like the shell */

@@ -94,6 +94,7 @@ typedef struct {
     const char *path;
     int is_pub;
     int is_extern;  /* written in C by the runtime; only the standard library has these */
+    int is_anon;    /* fn(x: int) { ... } written inside other code, under a hidden name */
 } FnDecl;
 
 typedef struct {

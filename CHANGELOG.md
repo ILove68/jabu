@@ -3,6 +3,22 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add things, and code that works keeps working.
 
+## 1.7.0
+
+### Added
+
+- Functions without a name, written where they are used: `http.get("/", fn(req: http.Request) { return http.text(200, "oi") })`. They see their parameters, the other functions and the modules, but not the variables around them; the error says so when one is used.
+- `||` and `&&` work as `or` and `and`.
+- A Docker image for every release, `ghcr.io/jabulang/jabu`, for amd64 and arm64: it installs the packages of `jabu.json` and runs the project. Two lines of Dockerfile put a Jabu project on any host with Docker.
+- Names can have accents: `let preço = 10`, `struct Usuário`. An emoji or a symbol in a name gets a clear error instead of a broken character.
+- `jabu info app.jabu` prints what each name is (for editors), and `--stdin` makes `check` and `info` read the file's text from standard input, so an editor can check a file that isn't saved yet. The VS Code extension 0.8 uses both to show errors while you type and types on hover.
+- A warning when a `pub struct` or `pub fn` of an imported file uses a struct that isn't `pub`, since whoever imports the file can't write that type.
+
+### Changed
+
+- A struct name written wrong (`Pont`) no longer suggests `int`.
+- `jabu run` passes SIGTERM and SIGHUP on to the program, so `docker stop` and a host's stop button end it right away, instead of after a timeout.
+
 ## 1.6.0
 
 ### Changed

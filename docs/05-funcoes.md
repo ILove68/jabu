@@ -89,3 +89,39 @@ fn main() {
 ```
 
 É assim que funcionam as rotas de uma API: cada rota guarda a função que vai responder.
+
+## Função sem nome
+
+Quando a função só é usada num lugar, dá pra escrever ela ali mesmo, sem nome, com `fn(...) { }`:
+
+```jabu
+fn aplicar(f: fn(int): int, valor: int): int {
+    return f(valor)
+}
+
+fn main() {
+    print(aplicar(fn(x: int) { return x * 2 }, 5))   // 10
+
+    let gritar = fn(texto: str) {
+        return texto.upper() + "!"
+    }
+    print(gritar("oi"))                               // OI!
+}
+```
+
+É o jeito mais curto de passar o que fazer pra uma rota, um comando de bot ou um campo de struct:
+
+```jabu
+import jabu/http
+
+fn main() {
+    let rotas = [
+        http.get("/", fn(req: http.Request) {
+            return http.text(200, "olá!")
+        }),
+    ]
+    print(rotas.length)
+}
+```
+
+Uma regra: a função sem nome enxerga os parâmetros dela, as outras funções e os módulos importados, mas **não as variáveis do código em volta**. Se precisar de um valor de fora, passe como parâmetro. Se tentar usar, a Jabu avisa no erro.

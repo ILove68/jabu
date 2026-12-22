@@ -1,0 +1,17 @@
+#!/bin/sh
+# Starts a Jabu project inside the container:
+#   1. installs the packages of jabu.json, when it has any
+#   2. runs the project (the "main" of jabu.json, or main.jabu), or the file given
+#
+# jabu run passes SIGTERM on to the program, so docker stop and the host's stop button end it cleanly.
+set -e
+
+# (the JSON without spaces and line breaks, so "dependencies": { ... } fits in one test)
+if [ -f jabu.json ] && tr -d ' \t\r\n' < jabu.json | grep -q '"dependencies":{"'; then
+    jabu install
+fi
+
+if [ $# -eq 0 ]; then
+    set -- .
+fi
+exec jabu run "$@"
