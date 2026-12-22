@@ -1,0 +1,4 @@
+tests/folder_import_types.jabu:4: error: the files of the folder give different types in misturada.valor():
+    a.valor() gives int
+    b.valor() gives str
+tests/folder_import_types.jabu:5: error: 'misturada.nada()' gives nothing back, so it can't be a value: call it alone on its line to run it in every file

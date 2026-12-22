@@ -779,6 +779,12 @@ static void info_value(Token name, Type type, const char *kind) {
 /* "fn dobro(x: int): int" */
 static Type fn_result(Gen *gen, const FnDecl *fn);
 static Token last_part(Token name);
+/* Where a name is written in the file: a module's function is renamed
+   (util.dobro becomes "util.dobro" made by the compiler), and keeps its place in name. */
+static Token written_at(const Expr *expr) {
+    return expr->kind == EXPR_NAME && expr->has_name == 3 ? expr->name : expr->token;
+}
+
 static void info_fn(Gen *gen, Token at, const FnDecl *fn) {
     if (info_out == NULL) return;
     char what[200];
@@ -1449,7 +1455,7 @@ static Type check_call(Gen *gen, const Expr *expr) {
         unknown_name(gen, line, name, 1);
         return TYPE_ERROR;
     }
-    info_fn(gen, name, fn);
+    info_fn(gen, written_at(expr->left), fn);
     if (fn->param_count != expr->arg_count) {
         int self = is_method_call(expr);   /* app.start(x): the app doesn't count */
         int wanted = fn->param_count - self;
@@ -1497,7 +1503,7 @@ static Type check_expr(Gen *gen, const Expr *expr) {
             }
             const FnDecl *fn = find_fn(gen, expr->token);
             if (fn != NULL) {
-                if (!fn->is_anon) info_fn(gen, expr->token, fn);
+                if (!fn->is_anon) info_fn(gen, written_at(expr), fn);
                 return type_of_fn(gen, fn);
             }
             if (token_is(expr->token, "print") || token_is(expr->token, "input")) {
@@ -1679,13 +1685,26 @@ static Type check_expr(Gen *gen, const Expr *expr) {
             if (expr->arg_count == 0) return TYPE_EMPTY_LIST;
             Type first = check_expr(gen, expr->args[0]);
             int ok = first != TYPE_ERROR;
-            if (first == TYPE_VOID || first == TYPE_EMPTY_LIST) {
+            int folder = expr->has_name == 2;   /* eventos.evento(), one call per file of a folder */
+            if (folder && first == TYPE_VOID) {
+                error(gen, line, "'%s()' gives nothing back, so it can't be a value: call it alone on its line to run it in every file%s",
+                      text(expr->name, 0), "");
+                ok = 0;
+            } else if (first == TYPE_VOID || first == TYPE_EMPTY_LIST) {
                 error(gen, line, "cannot tell the type of this list from its first item%s%s", "", "");
                 ok = 0;
             }
             for (int i = 1; i < expr->arg_count; i++) {
                 Type item = check_expr(gen, expr->args[i]);
-                if (ok && !assignable(first, item)) {
+                if (ok && !assignable(first, item) && folder) {
+                    char a[256];
+                    snprintf(a, sizeof(a), "%s", text(expr->args[0]->left->token, 0));
+                    error(gen, line, "the files of the folder give different types in %s():%s",
+                          text(expr->name, 0), "");
+                    fprintf(stderr, "    %s() gives %s\n", a, type_name(first));
+                    fprintf(stderr, "    %s() gives %s\n", text(expr->args[i]->left->token, 1), type_name(item));
+                    ok = 0;
+                } else if (ok && !assignable(first, item)) {
                     error(gen, line, "all items of a list must have the same type, expected %s but got %s", type_name(first), type_name(item));
                     ok = 0;
                 }

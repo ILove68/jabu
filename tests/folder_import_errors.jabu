@@ -1,0 +1,8 @@
+import "./pasta/comandos/"
+
+fn main() {
+    print(comandos.ajuda())
+    print(comandos.interna())
+    let f = comandos.nome
+    let comandos = 1
+}

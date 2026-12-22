@@ -1,0 +1,6 @@
+tests/folder_import_errors.jabu:4: error: 'ajuda' is not in tests/pasta/comandos/ajuda.jabu: every file of the folder 'comandos' needs 'pub fn ajuda'
+tests/folder_import_errors.jabu:4: error: 'ajuda' is not in tests/pasta/comandos/ping.jabu: every file of the folder 'comandos' needs 'pub fn ajuda'
+tests/folder_import_errors.jabu:5: error: 'interna' is private in tests/pasta/comandos/ajuda.jabu: mark it with 'pub' to call it from the folder
+tests/folder_import_errors.jabu:5: error: 'interna' is not in tests/pasta/comandos/ping.jabu: every file of the folder 'comandos' needs 'pub fn interna'
+tests/folder_import_errors.jabu:6: error: 'comandos' is a folder: call a function that every file has, like comandos.nome()
+tests/folder_import_errors.jabu:7: error: 'comandos' is the name of an imported module, pick another name

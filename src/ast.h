@@ -115,6 +115,7 @@ typedef struct {
     Token *aliases;    /* the names in this file (the same, or the one after 'as') */
     int pick_count;
     int is_selective;
+    int is_folder;   /* import "./eventos/": every .jabu file of the folder */
 } Import;
 
 typedef struct {

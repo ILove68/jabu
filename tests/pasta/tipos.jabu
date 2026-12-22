@@ -1,0 +1,8 @@
+pub struct Bot {
+    nome: str
+}
+
+pub struct Evento {
+    nome: str
+    rodar: fn(Bot): str
+}

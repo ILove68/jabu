@@ -1,0 +1,13 @@
+import "../tipos.jabu"
+
+pub fn registrar(bot: tipos.Bot) {
+    print("ajuda registrado")
+}
+
+pub fn nome(): str {
+    return "ajuda"
+}
+
+fn interna(): str {
+    return "só aqui"
+}

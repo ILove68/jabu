@@ -1,0 +1,8 @@
+import "../tipos.jabu"
+
+pub fn evento() {
+    return tipos.Evento {
+        nome: "ready",
+        rodar: fn(bot: tipos.Bot) { return "{bot.nome} ligou" }
+    }
+}

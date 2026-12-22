@@ -1,0 +1,6 @@
+pub fn valor(): int {
+    return 1
+}
+
+pub fn nada() {
+}

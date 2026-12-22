@@ -1,0 +1,6 @@
+pub fn valor(): str {
+    return "dois"
+}
+
+pub fn nada() {
+}

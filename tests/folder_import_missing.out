@@ -1,0 +1,2 @@
+tests/folder_import_missing.jabu:1: error: could not find the folder './pasta/nada/': there is no tests/pasta/nada
+tests/folder_import_missing.jabu:2: error: the folder './pasta/vazia/' has no .jabu files

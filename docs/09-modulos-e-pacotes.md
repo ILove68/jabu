@@ -77,6 +77,53 @@ import matematica: dobro as duas_vezes
 
 Nesse caso só o que você escolheu fica disponível. Se depois quiser `matematica.outra_coisa`, adiciona `outra_coisa` na lista ou faz o import normal também.
 
+## Importando uma pasta inteira
+
+Num bot com muitos eventos ou comandos, dá pra deixar um arquivo pra cada um numa pasta e importar a pasta toda, com `/` no fim:
+
+```
+import "./eventos/"
+```
+
+Assim a Jabu pega todos os `.jabu` da pasta, em ordem alfabética. Pra adicionar um evento, é só criar um arquivo novo nela: o `main` não muda.
+
+Cada arquivo tem uma função `pub` com o mesmo nome. `eventos/ready.jabu`:
+
+```
+import "../tipos.jabu"
+
+pub fn evento() {
+    return tipos.Evento {
+        nome: "ready",
+        rodar: fn(bot: tipos.Bot) { print("{bot.nome} ligou!") }
+    }
+}
+```
+
+No `main.jabu`, `eventos.evento()` chama o `evento()` de cada arquivo e te dá uma lista com o que eles devolveram:
+
+```
+import "./eventos/"
+import "./tipos.jabu"
+
+fn main() {
+    let bot = tipos.Bot { nome: "Jabuzinho" }
+    for e in eventos.evento() {
+        bot.on(e.nome, e.rodar)
+    }
+}
+```
+
+Se a função não devolve nada, chama ela sozinha numa linha, e ela roda em cada arquivo:
+
+```
+comandos.registrar(bot)
+```
+
+Se faltar a função em algum arquivo, ou se um arquivo devolver um tipo diferente dos outros, o erro diz qual arquivo é.
+
+A pasta é lida quando a Jabu compila, e não com o programa rodando, porque a Jabu é compilada. Como o `jabu run` compila toda vez, pra você dá no mesmo: criou o arquivo, rodou, ele já entrou.
+
 ## A biblioteca padrão
 
 Os módulos que começam com `jabu/` já vêm na Jabu, sem instalar nada:

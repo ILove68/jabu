@@ -21,7 +21,14 @@ typedef struct {
     Program program;
     char prefix[128]; /* "" for the main file, "math." for math.jabu */
     int *imports;   /* the module each import of this file points to */
+    struct Folder *folders;   /* for import "./eventos/": the modules of the folder */
 } Module;
+
+/* The files of a folder import, in alphabetical order. */
+typedef struct Folder {
+    int *items;
+    int count;
+} Folder;
 
 static Module modules[MAX_MODULES];
 static int module_count = 0;
@@ -133,10 +140,145 @@ static char *import_path(const Module *from, Token path) {
     return result;
 }
 
+/* "src/main.jabu" + "./eventos" is "src/eventos". */
+static char *folder_next_to(const Module *from, const char *start, int length) {
+    size_t folder = 0;
+    for (size_t i = 0; from->path[i] != '\0'; i++) {
+        if (from->path[i] == '/' || from->path[i] == '\\') folder = i + 1;
+    }
+    char *result = malloc(folder + (size_t)length + 2);
+    if (result == NULL) return NULL;
+    memcpy(result, from->path, folder);
+    memcpy(result + folder, start, (size_t)length);
+    result[folder + (size_t)length] = '\0';
+    if (result[0] == '\0') strcpy(result, ".");
+    tidy_path(result);
+    if (result[0] == '\0') strcpy(result, ".");
+    return result;
+}
+
+/* The module of a file, added to the list the first time it shows up.
+   name is what the module is called (the file name), used for its prefix.
+   Takes path and full; gives -1 if there is no room. */
+static int module_for_file(const Module *module, int line, char *path, char *full, const char *name, int name_length) {
+    for (int m = 0; m < module_count; m++) {
+        if (same_file(modules[m].full, full)) {
+            free(full);
+            free(path);
+            return m;
+        }
+    }
+    /* Two files can have the same name (utils.jabu in two packages): the second one gets a number. */
+    char file_name[100];
+    int file_length = 0;
+    for (int c = 0; c < name_length; c++) {
+        char ch = name[c];
+        if (ch == '/' || ch == '\\') {
+            file_length = 0;
+        } else if (file_length < (int)sizeof(file_name) - 1) {
+            file_name[file_length++] = ch;
+        }
+    }
+    if (file_length > 5 && memcmp(file_name + file_length - 5, ".jabu", 5) == 0) file_length -= 5;
+    file_name[file_length] = '\0';
+
+    char prefix[128];
+    snprintf(prefix, sizeof(prefix), "%s.", file_name);
+    for (int number = 2, taken = 1; taken; number++) {
+        taken = 0;
+        for (int m = 1; m < module_count; m++) {
+            if (strcmp(modules[m].prefix, prefix) == 0) taken = 1;
+        }
+        if (taken) snprintf(prefix, sizeof(prefix), "%s_%d.", file_name, number);
+    }
+    if (module_count == MAX_MODULES) {
+        error(module, line, "too many modules in one program%s%s", "", "");
+        free(full);
+        free(path);
+        return -1;
+    }
+    int found = add_module(path, full, prefix);
+    free(path);
+    return found;
+}
+
+typedef struct {
+    char **names;
+    int count;
+    int capacity;
+} FileList;
+
+static int ends_with_jabu(const char *name) {
+    size_t length = strlen(name);
+    return length > 5 && strcmp(name + length - 5, ".jabu") == 0;
+}
+
+static void collect_jabu(const char *name, void *data) {
+    FileList *list = data;
+    if (!ends_with_jabu(name)) return;
+    if (list->count == list->capacity) {
+        int capacity = list->capacity == 0 ? 16 : list->capacity * 2;
+        char **grown = realloc(list->names, sizeof(char *) * (size_t)capacity);
+        if (grown == NULL) return;
+        list->names = grown;
+        list->capacity = capacity;
+    }
+    list->names[list->count++] = copy_text(name, strlen(name));
+}
+
+static int by_name(const void *a, const void *b) {
+    return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+/* import "./eventos/": every .jabu of the folder becomes a module. */
+static void load_folder(int index, int i) {
+    Module *module = &modules[index];
+    Import *import = &module->program.imports[i];
+    Folder *folder = &module->folders[i];
+    char written[200];
+    snprintf(written, sizeof(written), "%.*s", import->path.length, import->path.start);
+
+    char *path = folder_next_to(module, import->path.start, import->path.length - 1);
+    if (path == NULL) return;
+    if (!folder_exists(path)) {
+        error(module, import->path.line, "could not find the folder '%s': there is no %s", written, path);
+        free(path);
+        return;
+    }
+    FileList files = { NULL, 0, 0 };
+    list_folder(path, collect_jabu, &files);
+    if (files.count == 0) {
+        error(module, import->path.line, "the folder '%s' has no .jabu files%s", written, "");
+    }
+    if (files.count > 1) qsort(files.names, (size_t)files.count, sizeof(char *), by_name);
+    folder->items = arena_alloc(arena, sizeof(int) * (size_t)(files.count + 1));
+    folder->count = 0;
+    for (int f = 0; f < files.count; f++) {
+        size_t size = strlen(path) + strlen(files.names[f]) + 2;
+        char *file = malloc(size);
+        if (file != NULL) {
+            snprintf(file, size, "%s/%s", path, files.names[f]);
+            char *full = full_path(file);
+            if (full == NULL) {
+                free(file);
+            } else {
+                /* "./ola.jabu" imported by "./eventos/" is the same module */
+                int found = module_for_file(module, import->path.line, file, full, files.names[f], (int)strlen(files.names[f]));
+                if (found >= 0 && found != index) folder->items[folder->count++] = found;
+            }
+        }
+        free(files.names[f]);
+    }
+    free(files.names);
+    free(path);
+}
+
 static void load_imports(int index) {
     Module *module = &modules[index];
     Program *program = &module->program;
     module->imports = arena_alloc(arena, sizeof(int) * (size_t)(program->import_count + 1));
+    module->folders = arena_alloc(arena, sizeof(Folder) * (size_t)(program->import_count + 1));
+    memset(module->folders, 0, sizeof(Folder) * (size_t)(program->import_count + 1));
 
     for (int i = 0; i < program->import_count; i++) {
         Import *import = &program->imports[i];
@@ -150,6 +292,12 @@ static void load_imports(int index) {
             if (other.length == import->name.length && memcmp(other.start, import->name.start, (size_t)other.length) == 0) {
                 error(module, import->path.line, "module '%s' is imported twice%s", name, "");
             }
+        }
+
+        if (import->is_folder) {
+            load_folder(index, i);
+            module = &modules[index];
+            continue;
         }
 
         /* The standard library lives inside the compiler: jabu/fs (or std/fs) is std_sources["fs"]. */
@@ -221,46 +369,7 @@ static void load_imports(int index) {
             continue;
         }
 
-        int found = -1;
-        for (int m = 0; m < module_count; m++) {
-            if (same_file(modules[m].full, full)) found = m;
-        }
-        if (found >= 0) {
-            free(full);
-        } else {
-            /* Two files can have the same name (utils.jabu in two packages): the second one gets a number. */
-            char file_name[100];
-            int file_length = 0;
-            for (int c = 0; c < import->path.length; c++) {
-                char ch = import->path.start[c];
-                if (ch == '/' || ch == '\\') {
-                    file_length = 0;
-                } else if (file_length < (int)sizeof(file_name) - 1) {
-                    file_name[file_length++] = ch;
-                }
-            }
-            if (file_length > 5 && memcmp(file_name + file_length - 5, ".jabu", 5) == 0) file_length -= 5;
-            file_name[file_length] = '\0';
-
-            char prefix[128];
-            snprintf(prefix, sizeof(prefix), "%s.", file_name);
-            for (int number = 2, taken = 1; taken; number++) {
-                taken = 0;
-                for (int m = 1; m < module_count; m++) {
-                    if (strcmp(modules[m].prefix, prefix) == 0) taken = 1;
-                }
-                if (taken) snprintf(prefix, sizeof(prefix), "%s_%d.", file_name, number);
-            }
-            if (module_count == MAX_MODULES) {
-                error(module, import->path.line, "too many modules in one program%s%s", "", "");
-                free(full);
-                free(path);
-                continue;
-            }
-            found = add_module(path, full, prefix);
-        }
-        module->imports[i] = found;
-        free(path);
+        module->imports[i] = module_for_file(module, import->path.line, path, full, import->path.start, import->path.length);
     }
 }
 
@@ -311,6 +420,23 @@ static int imported(const Module *module, const char *start, int length) {
         if (same(module->program.imports[i].name, start, length)) return module->imports[i];
     }
     return -1;
+}
+
+/* The import index of a folder import with this name, or -1. */
+static int folder_import(const Module *module, const char *start, int length) {
+    for (int i = 0; i < module->program.import_count; i++) {
+        const Import *import = &module->program.imports[i];
+        if (import->is_folder && same(import->name, start, length)) return i;
+    }
+    return -1;
+}
+
+static void folder_misuse(const Module *module, Token qualifier, Token name) {
+    char folder[100];
+    char text[100];
+    snprintf(folder, sizeof(folder), "%.*s", qualifier.length, qualifier.start);
+    snprintf(text, sizeof(text), "%.*s.%.*s()", qualifier.length, qualifier.start, name.length, name.start);
+    error(module, qualifier.line, "'%s' is a folder: call a function that every file has, like %s", folder, text);
 }
 
 /* A name brought by "import math: dobro". Gives the module, and the name inside it in *original. */
@@ -404,6 +530,12 @@ static Token rename_type_name(const Module *module, Token name) {
     while (after < name.start + name.length && is_space(*after)) after++;
 
     int target = imported(module, name.start, (int)(end - name.start));
+    if (target < 0 && folder_import(module, name.start, (int)(end - name.start)) >= 0) {
+        char text[100];
+        snprintf(text, sizeof(text), "%.*s", (int)(end - name.start), name.start);
+        error(module, name.line, "'%s' is a folder, so its types are used from one of its files: import that file%s", text, "");
+        return name;
+    }
     if (target < 0) {
         char text[100];
         snprintf(text, sizeof(text), "%.*s", (int)(end - name.start), name.start);
@@ -475,6 +607,69 @@ static int is_variable(Token name) {
 static void rename_expr(const Module *module, Expr *expr);
 static void rename_block(const Module *module, Block *block);
 
+static void rename_exprs(const Module *module, Expr **exprs, int count);
+
+static Expr *new_name(Token token) {
+    Expr *expr = arena_alloc(arena, sizeof(Expr));
+    memset(expr, 0, sizeof(*expr));
+    expr->kind = EXPR_NAME;
+    expr->token = token;
+    return expr;
+}
+
+/* eventos.evento(x) with eventos a folder: one call per file, kept in expr->args
+   (the expr becomes the list [ping.evento(x), ready.evento(x)]). */
+static void expand_folder_call(const Module *module, Expr *expr, int import_index) {
+    const Folder *folder = &module->folders[import_index];
+    Token qualifier = expr->left->left->token;
+    Token name = expr->left->token;
+    rename_exprs(module, expr->args, expr->arg_count);
+
+    Expr **calls = arena_alloc(arena, sizeof(Expr *) * (size_t)(folder->count + 1));
+    int count = 0;
+    for (int f = 0; f < folder->count; f++) {
+        const Module *target = &modules[folder->items[f]];
+        const FnDecl *fn = find_fn(target, name.start, name.length);
+        char text[100];
+        char folder_name[100];
+        snprintf(text, sizeof(text), "%.*s", name.length, name.start);
+        snprintf(folder_name, sizeof(folder_name), "%.*s", qualifier.length, qualifier.start);
+        if (fn == NULL) {
+            had_error = 1;
+            fprintf(stderr, "%s:%d: error: '%s' is not in %s: every file of the folder '%s' needs 'pub fn %s'\n",
+                    module->path, name.line, text, target->path, folder_name, text);
+            continue;
+        }
+        if (!fn->is_pub) {
+            had_error = 1;
+            fprintf(stderr, "%s:%d: error: '%s' is private in %s: mark it with 'pub' to call it from the folder\n",
+                    module->path, name.line, text, target->path);
+            continue;
+        }
+        Expr *call = arena_alloc(arena, sizeof(Expr));
+        *call = *expr;
+        call->left = new_name(make_token(target->prefix, name.start, name.length, name.line));
+        calls[count++] = call;
+    }
+    expr->kind = EXPR_LIST;
+    expr->left = NULL;
+    expr->args = calls;
+    expr->arg_count = count;
+    /* so the type errors can say it came from a folder: "eventos.evento" */
+    expr->has_name = 2;
+    char written[200];
+    snprintf(written, sizeof(written), "%.*s.%.*s", qualifier.length, qualifier.start, name.length, name.start);
+    expr->name = make_token("", written, (int)strlen(written), name.line);
+}
+
+/* The folder import of a call like eventos.evento(), or -1. */
+static int folder_call(const Module *module, const Expr *expr) {
+    if (expr == NULL || expr->kind != EXPR_CALL || expr->left == NULL || expr->left->kind != EXPR_FIELD) return -1;
+    const Expr *qualifier = expr->left->left;
+    if (qualifier == NULL || qualifier->kind != EXPR_NAME || is_variable(qualifier->token)) return -1;
+    return folder_import(module, qualifier->token.start, qualifier->token.length);
+}
+
 static void rename_exprs(const Module *module, Expr **exprs, int count) {
     for (int i = 0; i < count; i++) rename_expr(module, exprs[i]);
 }
@@ -482,6 +677,16 @@ static void rename_exprs(const Module *module, Expr **exprs, int count) {
 static void rename_expr(const Module *module, Expr *expr) {
     if (expr == NULL) return;
 
+    int folder = folder_call(module, expr);
+    if (folder >= 0) {
+        expand_folder_call(module, expr, folder);
+        return;
+    }
+    if (expr->kind == EXPR_FIELD && expr->left->kind == EXPR_NAME && !is_variable(expr->left->token) &&
+        folder_import(module, expr->left->token.start, expr->left->token.length) >= 0) {
+        folder_misuse(module, expr->left->token, expr->token);
+        return;
+    }
     if (expr->kind == EXPR_FIELD && expr->left->kind == EXPR_NAME && !is_variable(expr->left->token)) {
         /* math.dobro, called or used as a value */
         Token qualifier = expr->left->token;
@@ -492,6 +697,8 @@ static void rename_expr(const Module *module, Expr *expr) {
             expr->kind = EXPR_NAME;
             expr->token = make_token(modules[target].prefix, name.start, name.length, name.line);
             expr->left = NULL;
+            expr->name = name;      /* where it is written, for the editor's hover */
+            expr->has_name = 3;
             return;
         }
         /* import math: dobro, and then math.triplo() */
@@ -512,13 +719,19 @@ static void rename_expr(const Module *module, Expr *expr) {
         Token name = expr->token;
         if (is_variable(name)) return;
         if (own_fn(module, name)) {
-            if (module->prefix[0] != '\0') expr->token = make_token(module->prefix, name.start, name.length, name.line);
+            if (module->prefix[0] != '\0') {
+                expr->token = make_token(module->prefix, name.start, name.length, name.line);
+                expr->name = name;
+                expr->has_name = 3;
+            }
             return;
         }
         Token original;
         int target = picked(module, name.start, name.length, &original);
         if (target >= 0 && find_fn(&modules[target], original.start, original.length) != NULL) {
             expr->token = make_token(modules[target].prefix, original.start, original.length, name.line);
+            expr->name = name;
+            expr->has_name = 3;
         }
         return;
     }
@@ -541,16 +754,43 @@ static void rename_expr(const Module *module, Expr *expr) {
 
 /* A variable with the name of an imported module would make "user.name()" mean two things. */
 static void check_not_module(const Module *module, Token name) {
-    if (imported(module, name.start, name.length) < 0) return;
+    if (imported(module, name.start, name.length) < 0 && folder_import(module, name.start, name.length) < 0) return;
     char text[100];
     snprintf(text, sizeof(text), "%.*s", name.length, name.start);
     error(module, name.line, "'%s' is the name of an imported module, pick another name%s", text, "");
+}
+
+/* eventos.registrar(bot) alone on a line: one line per file, so it also works
+   for functions that give nothing back. */
+static void split_folder_statement(const Module *module, Block *block, int i) {
+    Stmt *stmt = block->items[i];
+    expand_folder_call(module, stmt->value, folder_call(module, stmt->value));
+    Expr *list = stmt->value;
+    int count = list->arg_count;
+    Stmt **items = arena_alloc(arena, sizeof(Stmt *) * (size_t)(block->count + count + 1));
+    int n = 0;
+    for (int k = 0; k < i; k++) items[n++] = block->items[k];
+    for (int c = 0; c < count; c++) {
+        Stmt *copy = arena_alloc(arena, sizeof(Stmt));
+        *copy = *stmt;
+        copy->value = list->args[c];
+        items[n++] = copy;
+    }
+    for (int k = i + 1; k < block->count; k++) items[n++] = block->items[k];
+    block->items = items;
+    block->count = n;
 }
 
 static void rename_block(const Module *module, Block *block) {
     int outer = scope_count;
     for (int i = 0; i < block->count; i++) {
         Stmt *stmt = block->items[i];
+        if (stmt->kind == STMT_EXPR && folder_call(module, stmt->value) >= 0) {
+            int count = module->folders[folder_call(module, stmt->value)].count;
+            split_folder_statement(module, block, i);
+            i += count - 1;   /* the new lines are already renamed */
+            continue;
+        }
         if (stmt->kind == STMT_LET || stmt->kind == STMT_FOR) check_not_module(module, stmt->name);
         if (stmt->has_second) check_not_module(module, stmt->second);
         if (stmt->has_type) stmt->type = rename_type(module, stmt->type);

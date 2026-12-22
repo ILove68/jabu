@@ -1,0 +1,14 @@
+import "./pasta/eventos/"
+import "./pasta/comandos/"
+import "./pasta/tipos.jabu"
+
+fn main() {
+    let bot = tipos.Bot { nome: "Jabuzinho" }
+    for e in eventos.evento() {
+        print("{e.nome}: {e.rodar(bot)}")
+    }
+    comandos.registrar(bot)
+    let nomes = comandos.nome()
+    print(nomes.join(", "))
+    print(eventos.evento().length)
+}

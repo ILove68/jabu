@@ -1,0 +1,7 @@
+import "./pasta/misturada/"
+
+fn main() {
+    let x = misturada.valor()
+    let y = misturada.nada()
+    misturada.nada()
+}

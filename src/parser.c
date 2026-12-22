@@ -733,13 +733,21 @@ static void parse_import(Parser *parser, Import *import) {
         }
     }
 
+    /* import "./eventos/": a folder, named by its last part */
+    import->is_folder = 0;
+    Token whole = import->path;
+    if (whole.length > 1 && (whole.start[whole.length - 1] == '/' || whole.start[whole.length - 1] == '\\')) {
+        import->is_folder = 1;
+        whole.length--;
+    }
+
     /* The module name is the last part of the path, without '.jabu'. */
-    Token name = import->path;
-    for (int i = 0; i < import->path.length; i++) {
-        char c = import->path.start[i];
+    Token name = whole;
+    for (int i = 0; i < whole.length; i++) {
+        char c = whole.start[i];
         if (c == '/' || c == '\\') {
-            name.start = import->path.start + i + 1;
-            name.length = import->path.length - i - 1;
+            name.start = whole.start + i + 1;
+            name.length = whole.length - i - 1;
         }
     }
     if (name.length > 5 && memcmp(name.start + name.length - 5, ".jabu", 5) == 0) name.length -= 5;
@@ -756,6 +764,9 @@ static void parse_import(Parser *parser, Import *import) {
     import->is_selective = 0;
 
     /* import jabcord: Client, send as enviar */
+    if (import->is_folder && check(parser, TOKEN_COLON)) {
+        error_at(parser, parser->current, "a folder import can't pick names: use folder.name() to call a function of every file");
+    }
     if (match(parser, TOKEN_COLON)) {
         if (renamed) {
             error_at(parser, parser->previous, "use 'as' on each name instead: import module: name as other");

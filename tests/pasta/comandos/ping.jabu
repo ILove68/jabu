@@ -1,0 +1,9 @@
+import "../tipos.jabu"
+
+pub fn registrar(bot: tipos.Bot) {
+    print("ping registrado em {bot.nome}")
+}
+
+pub fn nome(): str {
+    return "ping"
+}

@@ -80,4 +80,10 @@ fn main() {
 
 O `jabu run` não deixa nada na sua pasta: ele compila escondido, roda e apaga. Só o `jabu build` cria arquivo, e é o executável, que roda sozinho em qualquer computador com o mesmo sistema, sem precisar da Jabu instalada. Quer ver o C que a Jabu gera? `jabu c app.jabu`.
 
+### Rodando na hora
+
+O `jabu run` é feito pra você testar toda hora, então ele compila com o **tcc**, que leva uns 20 milissegundos em vez dos 300 do gcc. No Windows o tcc já vem junto da Jabu. No Linux, é só instalar: `sudo apt install tcc`. Sem ele, o `run` usa o gcc normalmente.
+
+O `jabu build` e o modo `production` (`JABU_ENV=production`) sempre usam o gcc com otimização, porque aí o que importa é o programa rodar rápido, não compilar rápido. Pra escolher outro compilador, use a variável `JABU_CC`.
+
 Dentro de um projeto (uma pasta com `jabu.json`), dá pra deixar o nome do arquivo de fora: `jabu run`, `jabu run .`, `jabu build` e `jabu check` usam o arquivo do `"main"`. Pra passar argumentos pro programa: `jabu run . a b`.

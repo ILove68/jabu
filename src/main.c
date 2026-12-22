@@ -18,6 +18,7 @@
 #include "arena.h"
 #include "codegen.h"
 #include "lexer.h"
+#include "lsp.h"
 #include "module.h"
 #include "json.h"
 #include "package.h"
@@ -39,24 +40,37 @@ static void print_tokens(const char *source) {
     } while (token.kind != TOKEN_EOF);
 }
 
-static int choose_compiler(char *out, size_t size) {
+static int find_tcc(char *out, size_t size) {
+    char folder[512];
+    if (own_folder(folder, sizeof(folder))) {
+        snprintf(out, size, "%s" DIR_SEPARATOR "tcc" DIR_SEPARATOR "tcc" EXE_SUFFIX, folder);
+        if (file_exists(out)) return 1;
+    }
+    return find_in_path("tcc", out, size);
+}
+
+/* 1 when the program is going to production (JABU_ENV=production), where it
+   should be as fast as it can, even if it takes a bit longer to compile. */
+static int production(void) {
+    const char *mode = getenv("JABU_ENV");
+    return mode != NULL && strcmp(mode, "production") == 0;
+}
+
+/* tcc compiles in milliseconds but makes slower programs; gcc and clang take
+   a few hundred milliseconds and make fast ones. So "jabu run" while you work
+   uses tcc when there is one, and "jabu build" and production use gcc. */
+static int choose_compiler(char *out, size_t size, int quick) {
     const char *chosen = getenv("JABU_CC");
     if (chosen != NULL && chosen[0] != '\0') {
         snprintf(out, size, "%s", chosen);
         return 1;
     }
 
+    if (quick && find_tcc(out, size)) return 1;
     if (find_in_path("gcc", out, size)) return 1;
     if (find_in_path("cc", out, size)) return 1;
     if (find_in_path("clang", out, size)) return 1;   /* Termux installs clang */
-
-    char folder[512];
-    if (own_folder(folder, sizeof(folder))) {
-        snprintf(out, size, "%s" DIR_SEPARATOR "tcc" DIR_SEPARATOR "tcc" EXE_SUFFIX, folder);
-        if (file_exists(out)) return 1;
-    }
-    if (find_in_path("tcc", out, size)) return 1;
-    return 0;
+    return find_tcc(out, size);
 }
 
 static void program_name(const char *path, char *name, size_t size) {
@@ -171,7 +185,7 @@ static int build(const Program *program, const char *path, int for_run, char *bi
     }
 
     char compiler[1024];
-    if (!choose_compiler(compiler, sizeof(compiler))) {
+    if (!choose_compiler(compiler, sizeof(compiler), for_run && !production())) {
 #ifdef _WIN32
         fprintf(stderr, "error: no C compiler found. Keep the 'tcc' folder next to jabu.exe, or install gcc\n");
 #elif defined(__APPLE__)
@@ -329,6 +343,7 @@ static void usage(void) {
         "  build [file]      build the program into build/\n"
         "  check [file]      look for errors without building\n"
         "  info file         what each name in the file is, for editors (add --stdin to read the text)\n"
+        "  lsp               language server for editors (Neovim, Zed, Helix...)\n"
         "  init              create jabu.json and main.jabu here\n"
         "  install [name]    install packages (all of jabu.json, or the ones named)\n"
         "  remove <name>     remove a package\n"
@@ -393,6 +408,18 @@ int main(int argc, char **argv) {
 
     if (argc == 2 && strcmp(argv[1], "update") == 0) {
         return update();
+    }
+
+    if (argc == 2 && strcmp(argv[1], "lsp") == 0) {
+        char folder[1024];
+        char self[1100];
+        char temp[1100];
+        if (!own_folder(folder, sizeof(folder)) || !cache_folder(temp, sizeof(temp))) {
+            fprintf(stderr, "error: jabu lsp could not find its own folder\n");
+            return 1;
+        }
+        snprintf(self, sizeof(self), "%s" DIR_SEPARATOR "jabu" EXE_SUFFIX, folder);
+        return lsp_main(self, temp);
     }
 
     /* "jabu run" and "jabu build" without a file mean the project of this folder */

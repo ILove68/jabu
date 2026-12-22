@@ -3,6 +3,19 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add things, and code that works keeps working.
 
+## 1.8.0
+
+### Added
+
+- Folder imports: `import "./eventos/"` brings every `.jabu` file of the folder, in alphabetical order. `eventos.evento()` calls `evento()` in each file and gives a list of what they returned; alone on a line, `comandos.registrar(bot)` just runs it in each file. A new file in the folder is picked up on the next run, with no change to `main`. The errors say which file is missing the function or gives a different type.
+
+- `jabu lsp`: a language server, so Neovim, Helix, Sublime, Zed and any editor with LSP show Jabu's errors while you type and the type of each name on hover. The guide "Editores" has the setup for each one.
+- Hover now also works on functions of other modules (`util.dobro`), in the LSP and in the VS Code extension.
+
+### Changed
+
+- `jabu run` compiles with tcc when there is one (it comes with Jabu on Windows; `sudo apt install tcc` on Linux). It takes about 20 ms instead of 300, so running while you work feels instant. `jabu build` and `JABU_ENV=production` still use gcc with -O2, for the fastest program.
+
 ## 1.7.0
 
 ### Added
