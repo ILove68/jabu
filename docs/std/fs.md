@@ -28,6 +28,25 @@ fn main() {
 
 Tudo isso pode falhar: o arquivo pode não existir, a pasta pode não ter permissão. Por isso você sempre trata com `catch` ou `?`. A mensagem do erro diz qual arquivo e o motivo.
 
+## Arquivos que não são texto
+
+Imagem, zip e PDF têm bytes que não cabem num texto. Pra esses, `fs.read_bytes` dá cada byte como um número de 0 a 255, e `fs.write_bytes` escreve de volta:
+
+```jabu
+import jabu/fs
+
+fn main() {
+    let bytes = fs.read_bytes("logo.png") catch e {
+        print(e)
+        return
+    }
+    print("{bytes.length} bytes, começa com {bytes[0]} {bytes[1]} {bytes[2]} {bytes[3]}")
+    fs.write_bytes("copia.png", bytes) catch e { print(e) }
+}
+```
+
+Pra mexer em imagens, a [jabu/image](image.md) já abre, muda e salva sem você precisar ler os bytes.
+
 ## Pastas
 
 ```jabu
@@ -59,6 +78,8 @@ fn main() {
 | `fs.read(caminho)` | lê o arquivo inteiro |
 | `fs.write(caminho, texto)` | escreve, trocando o que tinha |
 | `fs.append(caminho, texto)` | escreve no fim |
+| `fs.read_bytes(caminho)` | lê o arquivo como bytes, uma lista de números de 0 a 255 |
+| `fs.write_bytes(caminho, bytes)` | escreve os bytes, trocando o que tinha |
 | `fs.remove(caminho)` | apaga o arquivo |
 | `fs.exists(caminho)` | tem arquivo ou pasta ali? |
 | `fs.is_folder(caminho)` | é uma pasta? |

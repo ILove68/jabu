@@ -13,6 +13,17 @@ Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add th
 
 - `json.parse` reads an emoji written as two `\u` escapes (`\ud83d\ude00`) as one character.
 
+## 1.12.0
+
+### Added
+
+- `jabu/image` opens PNG, JPG, BMP, GIF, TGA and PNM, and saves PNG, JPG and BMP. `image.load(path)` gives an `Image` with `width` and `height`; `pixel(x, y)` and `set(x, y, color)` read and paint pixels, `pixels()` gives every color, and `fit`, `resize`, `crop`, `copy` and `average` work on the whole image. Colors are `image.Color` (`r`, `g`, `b`, `a`), with `image.rgb`, `image.from_hex` and `color.hex()`. Decoding and encoding come from stb_image (public domain), only in programs that import `jabu/image`.
+- `fs.read_bytes(path)` and `fs.write_bytes(path, bytes)` read and write files that are not text, as lists of numbers from 0 to 255.
+
+### Fixed
+
+- Installing and `jabu update` no longer use the GitHub API to find the latest version, so they don't fail with "API rate limit exceeded" when many people share one IP. They follow the redirect of `github.com/jabulang/jabu/releases/latest` instead, and use the API only if that fails. `jabu version` does the same.
+
 ## 1.11.0
 
 ### Added

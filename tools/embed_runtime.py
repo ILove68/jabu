@@ -7,13 +7,22 @@ import os
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def c_lines(path, name):
-    lines = [f"static const char *{name}[] = {{"]
+def source_lines(path):
+    """The lines of a file, with each #include "vendor/..." replaced by that file (stb_image)."""
     with open(path, encoding="utf-8") as file:
         for line in file:
             line = line.rstrip("\r\n")
-            escaped = line.replace("\\", "\\\\").replace('"', '\\"').replace("??", "?\\?")
-            lines.append(f'    "{escaped}\\n",')
+            if line.startswith('#include "vendor/'):
+                yield from source_lines(os.path.join(os.path.dirname(path), line.split('"')[1]))
+            else:
+                yield line
+
+
+def c_lines(path, name):
+    lines = [f"static const char *{name}[] = {{"]
+    for line in source_lines(path):
+        escaped = line.replace("\\", "\\\\").replace('"', '\\"').replace("??", "?\\?")
+        lines.append(f'    "{escaped}\\n",')
     lines += ["    NULL", "};", ""]
     return lines
 

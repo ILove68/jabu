@@ -1,0 +1,19 @@
+4 x 2
+#0a141e80
+#0064c8
+0
+8
+4 x 2 #0064c8 #0a141e80
+137 80 78 71
+#0064c8
+2 x 1 #bf7f32
+2
+#0064c8
+the crop goes outside the image (4 x 2)
+#010203 #ff8800
+std.image.Color { r: 255, g: 136, b: 0, a: 255 }
+true
+could not open tests/nao-existe.png: No such file or directory
+tests/std_image.jabu is not an image Jabu can open (unknown image type)
+can't save tests/imagem.txt: the name must end in .png, .jpg or .bmp
+the image must be between 1 and 65535 pixels on each side

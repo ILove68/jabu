@@ -13,6 +13,12 @@ extern fn append_raw(path: str, text: str)
 extern fn remove_raw(path: str)
 extern fn make_folder_raw(path: str)
 extern fn list_raw(path: str): str
+extern fn read_bytes_raw(path: str): int
+extern fn bytes_size_raw(): int
+extern fn byte_raw(data: int, at: int): int
+extern fn bytes_new_raw(size: int): int
+extern fn byte_set_raw(data: int, at: int, value: int)
+extern fn write_bytes_raw(path: str, data: int, size: int)
 extern fn failed(): bool
 extern fn error_text(): str
 
@@ -23,6 +29,37 @@ pub fn read(path: str): str ! str {
         return error(error_text())
     }
     return text
+}
+
+// The whole file as bytes, each a number from 0 to 255. For images, zip files and anything
+// that is not text.
+pub fn read_bytes(path: str): [int] ! str {
+    let data = read_bytes_raw(path)
+    if failed() {
+        return error(error_text())
+    }
+    let size = bytes_size_raw()
+    var bytes: [int] = []
+    var i = 0
+    while i < size {
+        bytes.add(byte_raw(data, i))
+        i = i + 1
+    }
+    return bytes
+}
+
+// Writes the bytes (numbers from 0 to 255), replacing what the file had.
+pub fn write_bytes(path: str, bytes: [int]): ! str {
+    let data = bytes_new_raw(bytes.length)
+    var i = 0
+    for b in bytes {
+        byte_set_raw(data, i, b)
+        i = i + 1
+    }
+    write_bytes_raw(path, data, bytes.length)
+    if failed() {
+        return error(error_text())
+    }
 }
 
 // Writes the text, replacing what the file had. Creates the file if needed.
