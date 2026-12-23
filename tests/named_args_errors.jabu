@@ -1,0 +1,12 @@
+fn r(a: int, b: int) {
+    print(a + b)
+}
+
+fn main() {
+    r(1, c: 2)
+    r(1, a: 2)
+    r(b: 2)
+    let g = r
+    g(a: 1, b: 2)
+    print("x".upper(a: 1))
+}

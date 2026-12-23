@@ -150,3 +150,91 @@ fn main() {
 ```
 
 Uma regra: a função sem nome enxerga os parâmetros dela, as outras funções e os módulos importados, mas **não as variáveis do código em volta**. Se precisar de um valor de fora, passe como parâmetro. Se tentar usar, a Jabu avisa no erro.
+
+## Dizendo o nome do valor
+
+Na chamada, dá pra dizer pra qual parâmetro vai cada valor. Ajuda a ler quando a função recebe vários números ou bools, e deixa trocar a ordem.
+
+```jabu
+fn test(description: str, handler: fn(), value: int) {
+    handler()
+    print("{description}: {value}")
+}
+
+fn main() {
+    test("soma", fn() {}, value: 7)
+    test(value: 1, description: "fora de ordem", handler: fn() {})
+}
+```
+
+Os valores sem nome vêm primeiro, na ordem dos parâmetros. Depois deles, os com nome, em qualquer ordem. Se errar um nome, esquecer um valor ou passar o mesmo duas vezes, a Jabu avisa antes de rodar.
+
+## Só alguns valores: `"get" | "post"`
+
+Quando um parâmetro só pode ser um de poucos valores, escreva os valores no lugar do tipo:
+
+```jabu
+fn request(path: str, type: "get" | "post") {
+    print("{type} {path}")
+}
+
+fn nivel(n: 1 | 2 | 3) {
+    print(n * 10)
+}
+
+fn main() {
+    request("/", "get")
+    nivel(2)
+}
+```
+
+Dentro da função, `type` é um `str` normal e `n` é um `int` normal. A diferença é na chamada: `request("/", "put")` não compila, e o erro diz quais valores servem. Funciona em parâmetros, em campos de struct, no `let` e no `return`.
+
+## Mais de um tipo: `int | str`
+
+Um parâmetro também pode aceitar tipos diferentes. Pra usar o valor, pergunte o que ele é com `is`. Dentro do `if`, ele já é daquele tipo:
+
+```jabu
+fn tamanho(value: int | str | bool): int {
+    if value is int {
+        return value
+    } else if value is str {
+        return value.length
+    }
+    return 0
+}
+
+fn main() {
+    print(tamanho(7))
+    print(tamanho("jabuticaba"))
+    print(tamanho(true))
+    let coisas: [int | str] = [1, "dois", 3]
+    print(coisas)
+}
+```
+
+Com dois tipos, o `else` já sabe que é o outro. Sem o `is`, a Jabu não deixa fazer conta nem chamar método, porque não dá pra saber o que tem ali.
+
+Se o valor pode ser qualquer coisa, use `any`. Funciona do mesmo jeito, com `is`:
+
+```jabu
+struct Ponto {
+    x: int
+    y: int
+}
+
+fn mostra(value: any) {
+    if value is Ponto {
+        print("ponto em {value.x}, {value.y}")
+    } else {
+        print("outra coisa: {value}")
+    }
+}
+
+fn main() {
+    mostra(Ponto { x: 1, y: 2 })
+    mostra([1, 2, 3])
+}
+```
+
+Prefira `int | str` quando souber os tipos: aí a Jabu confere cada chamada e avisa quando um `is` nunca vai dar certo.

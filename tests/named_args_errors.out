@@ -1,0 +1,5 @@
+tests/named_args_errors.jabu:6: error: 'r' has no parameter 'c'
+tests/named_args_errors.jabu:7: error: 'a' got two values
+tests/named_args_errors.jabu:8: error: missing the value of 'a' in this call to 'r'
+tests/named_args_errors.jabu:10: error: values with a name only work when calling a function by its name, like test(value: 7)
+tests/named_args_errors.jabu:11: error: values with a name only work when calling a function by its name, like test(value: 7)

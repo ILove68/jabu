@@ -27,7 +27,8 @@ typedef enum {
     EXPR_MAP,
     EXPR_NONE,      /* none */
     EXPR_TRY,       /* value? : stop here and pass the error (or none) up */
-    EXPR_CATCH      /* value catch fallback, or value catch e { ... } */
+    EXPR_CATCH,     /* value catch fallback, or value catch e { ... } */
+    EXPR_IS         /* value is int: the type is in name */
 } ExprKind;
 
 struct Expr {
@@ -37,7 +38,7 @@ struct Expr {
     Expr *right;
     Expr **args;
     int arg_count;
-    Token *names;
+    Token *names;  /* struct literal: the fields; call: the names of named values (length 0 when positional) */
     Expr **keys;   /* the keys of a map literal; the values are in args */
     int is_piece;
     Block *block;  /* the block of "catch e { ... }" */

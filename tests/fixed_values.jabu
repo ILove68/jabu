@@ -1,0 +1,33 @@
+struct Pedido {
+    metodo: "get" | "post"
+    nivel: 1 | 2 | 3 = 1
+}
+
+fn request(path: str, type: "get" | "post"): str {
+    return "{type} {path}"
+}
+
+fn dobro(n: 1 | 2 | 3): int {
+    return n * 2
+}
+
+fn padrao(): "get" | "post" {
+    return "get"
+}
+
+fn main() {
+    print(request("/", "get"))
+    let t: "get" | "post" = "post"
+    print(request("/salvar", t))
+    print(request("/de-novo", padrao()))
+    print(t == "post")
+    print(t.upper())
+    print(dobro(3))
+    let p = Pedido { metodo: "post" }
+    print(p)
+    print("{p.metodo} nível {p.nivel}")
+    let metodos: ["get" | "post"] = ["get", "post", "get"]
+    print(metodos)
+    let negativo: -1 | 0 | 1 = -1
+    print(negativo)
+}

@@ -35,7 +35,7 @@ fn main() {
 | `bool` | verdadeiro ou falso | `true`, `false` |
 | `str` | texto | `"olá"` |
 
-Com eles você monta os outros: lista `[int]`, mapa `{str: int}`, e as suas structs.
+Com eles você monta os outros: lista `[int]`, mapa `{str: int}`, e as suas structs. Também dá pra aceitar só alguns valores, como `"get" | "post"`, ou mais de um tipo, como `int | str` (veja em [Funções](05-funcoes.md)).
 
 ## Contas e comparações
 

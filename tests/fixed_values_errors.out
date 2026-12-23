@@ -1,0 +1,6 @@
+tests/fixed_values_errors.jabu:6: error: "put" is not one of "get" | "post"
+tests/fixed_values_errors.jabu:8: error: expected "get" | "post" but got str: write one of the values, or use a value of that same type
+tests/fixed_values_errors.jabu:9: error: 3 is not one of 1 | 2
+tests/fixed_values_errors.jabu:10: error: '"a" | int' mixes fixed values and types: use only values, like "get" | "post"
+tests/fixed_values_errors.jabu:11: error: '"a"' is written twice in '"a" | "a"'
+tests/fixed_values_errors.jabu:12: error: "delete" is not one of "get" | "post"

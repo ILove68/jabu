@@ -3,6 +3,14 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add things, and code that works keeps working.
 
+## 1.12.1
+
+### Added
+
+- Named values in a call: `test("x", fn() {}, value: 7)`, or every value by name in any order. Positional values come first. An unknown name, a missing value or a value given twice is an error before the program runs.
+- Fixed values as a type: `fn request(path: str, type: "get" | "post")`, or numbers like `1 | 2 | 3`. Inside, the value is a plain `str` or `int`. A call with a value that is not in the list, like `request("/", "put")`, does not compile, and the error lists the values that fit. They work in parameters, struct fields, `let`, `return` and lists.
+- Types with `|`: `value: int | str | bool`, and `any` for a value of any type. `if value is int { ... }` opens the value, and inside the `if` it is an `int`. With two types, the `else` gets the other one. Lists, maps, struct fields and return types can use them too: `[int | str]`, `{str: int | str}`, `(int | str)?`.
+
 ## 1.12.0
 
 ### Added

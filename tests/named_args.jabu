@@ -1,0 +1,22 @@
+struct Conta {
+    dono: str
+    saldo: int
+}
+
+fn test(description: str, handler: fn(), value: int) {
+    handler()
+    print("{description}: {value}")
+}
+
+fn deposita(conta: Conta, valor: int, motivo: str): Conta {
+    print("{motivo}: +{valor}")
+    return Conta { dono: conta.dono, saldo: conta.saldo + valor }
+}
+
+fn main() {
+    test("test..", fn() {}, value: 7)
+    test(value: 1, description: "fora de ordem", handler: fn() { print("rodou") })
+    let c = Conta { dono: "Ana", saldo: 10 }
+    let d = c.deposita(motivo: "salário", valor: 5)
+    print(d.saldo)
+}

@@ -1,0 +1,16 @@
+fn f(v: int | str) {
+    if v is bool {
+        print("nunca")
+    }
+    print(v + 1)
+    print(v == 1)
+}
+
+fn main() {
+    f(true)
+    let x = 1
+    print(x is int)
+    let a: any = []
+    let u: int | str = 1
+    let i: int = u
+}

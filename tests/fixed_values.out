@@ -1,0 +1,10 @@
+get /
+post /salvar
+get /de-novo
+true
+POST
+6
+Pedido { metodo: "post", nivel: 1 }
+post nível 1
+["get", "post", "get"]
+-1
