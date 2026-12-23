@@ -1,0 +1,49 @@
+import jabu/fs
+import jabu/image
+
+fn main() {
+    let desenho = image.new(4, 2, image.rgb(255, 136, 0)) catch e {
+        print(e)
+        return
+    }
+    desenho.set(3, 1, image.rgb(0, 100, 200))
+    desenho.set(0, 0, image.Color { r: 10, g: 20, b: 30, a: 128 })
+    print("{desenho.width} x {desenho.height}")
+    print(desenho.pixel(0, 0).hex())
+    print(desenho.pixel(3, 1).hex())
+    print(desenho.pixel(9, 9).a)
+    print(desenho.pixels().length)
+
+    desenho.save("tests/imagem-teste.png") catch e { print(e) }
+    let lida = image.load("tests/imagem-teste.png") catch e {
+        print(e)
+        return
+    }
+    print("{lida.width} x {lida.height} {lida.pixel(3, 1).hex()} {lida.pixel(0, 0).hex()}")
+
+    let bytes = fs.read_bytes("tests/imagem-teste.png") catch []
+    print("{bytes[0]} {bytes[1]} {bytes[2]} {bytes[3]}")
+    fs.write_bytes("tests/imagem-copia.png", bytes) catch e { print(e) }
+    let copia = image.load("tests/imagem-copia.png") catch lida
+    print(copia.pixel(3, 1).hex())
+
+    let metade = lida.resize(2, 1) catch lida
+    print("{metade.width} x {metade.height} {metade.pixel(1, 0).hex()}")
+    print(lida.fit(2).width)
+    let canto = lida.crop(2, 0, 2, 2) catch lida
+    print(canto.pixel(1, 1).hex())
+    lida.crop(3, 0, 5, 1) catch e { print(e) }
+    let outra = lida.copy()
+    outra.set(1, 0, image.rgb(1, 2, 3))
+    print("{outra.pixel(1, 0).hex()} {lida.pixel(1, 0).hex()}")
+
+    print(image.from_hex("#f80") ?? image.rgb(0, 0, 0))
+    print(image.from_hex("nada") == none)
+    image.load("tests/nao-existe.png") catch e { print(e) }
+    image.load("tests/std_image.jabu") catch e { print(e) }
+    desenho.save("tests/imagem.txt") catch e { print(e) }
+    image.new(0, 1, image.rgb(0, 0, 0)) catch e { print(e) }
+
+    fs.remove("tests/imagem-teste.png") catch e { print(e) }
+    fs.remove("tests/imagem-copia.png") catch e { print(e) }
+}

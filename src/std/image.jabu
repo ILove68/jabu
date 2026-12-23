@@ -1,0 +1,220 @@
+// jabu/image: opens images, reads and changes pixels, resizes, crops and saves.
+// Opens PNG, JPG, BMP, GIF (the first frame), TGA and PNM. Saves PNG, JPG and BMP.
+//
+//   import jabu/image
+//
+//   let foto = image.load("foto.png")?
+//   print("{foto.width} x {foto.height}")
+//   let cor = foto.pixel(0, 0)
+//   print(cor.hex())                       // "#ff8800"
+//   foto.fit(200).save("miniatura.jpg")?
+
+extern fn new_raw(width: int, height: int, rgba: int): int
+extern fn load_raw(path: str): int
+extern fn width_raw(): int
+extern fn height_raw(): int
+extern fn get_raw(data: int, width: int, x: int, y: int): int
+extern fn set_raw(data: int, width: int, x: int, y: int, rgba: int)
+extern fn copy_raw(data: int, width: int, height: int): int
+extern fn resize_raw(data: int, width: int, height: int, to_width: int, to_height: int): int
+extern fn crop_raw(data: int, width: int, x: int, y: int, to_width: int, to_height: int): int
+extern fn save_raw(data: int, width: int, height: int, path: str, quality: int)
+extern fn failed(): bool
+extern fn error_text(): str
+
+// One color: red, green, blue and alpha (how opaque it is), each from 0 to 255.
+pub struct Color {
+    r: int
+    g: int
+    b: int
+    a: int = 255
+}
+
+// An image. The pixels live in memory the garbage collector takes care of.
+pub struct Image {
+    width: int
+    height: int
+    data: int
+}
+
+fn pack(c: Color): int {
+    return (limit(c.r) * 16777216) + (limit(c.g) * 65536) + (limit(c.b) * 256) + limit(c.a)
+}
+
+fn unpack(rgba: int): Color {
+    return Color { r: (rgba / 16777216) % 256, g: (rgba / 65536) % 256, b: (rgba / 256) % 256, a: rgba % 256 }
+}
+
+fn limit(n: int): int {
+    if n < 0 {
+        return 0
+    }
+    if n > 255 {
+        return 255
+    }
+    return n
+}
+
+// Opens an image file.
+pub fn load(path: str): Image ! str {
+    let data = load_raw(path)
+    if failed() {
+        return error(error_text())
+    }
+    return Image { width: width_raw(), height: height_raw(), data: data }
+}
+
+// A new image of one color: image.new(800, 600, image.rgb(255, 255, 255))
+pub fn new(width: int, height: int, color: Color): Image ! str {
+    let data = new_raw(width, height, pack(color))
+    if failed() {
+        return error(error_text())
+    }
+    return Image { width: width, height: height, data: data }
+}
+
+// A color from red, green and blue.
+pub fn rgb(r: int, g: int, b: int): Color {
+    return Color { r: limit(r), g: limit(g), b: limit(b) }
+}
+
+// A color from "#ff8800", "ff8800" or "#f80". none if the text is not a color.
+pub fn from_hex(text: str): Color? {
+    var digits = text.trim()
+    if digits.starts_with("#") {
+        digits = digits.slice(1, digits.length)
+    }
+    if digits.length == 3 {
+        let r = digits.slice(0, 1)
+        let g = digits.slice(1, 2)
+        let b = digits.slice(2, 3)
+        digits = "{r}{r}{g}{g}{b}{b}"
+    }
+    if digits.length != 6 {
+        return none
+    }
+    var values: [int] = []
+    for i in 0 to 2 {
+        let pair = digits.slice(i * 2, i * 2 + 2).lower()
+        var value = 0
+        for ch in pair.chars() {
+            let at = "0123456789abcdef".index_of(ch) ?? -1
+            if at < 0 {
+                return none
+            }
+            value = value * 16 + at
+        }
+        values.add(value)
+    }
+    return Color { r: values[0], g: values[1], b: values[2] }
+}
+
+// The color as "#rrggbb" (or "#rrggbbaa" when it is not fully opaque).
+pub fn hex(c: Color): str {
+    let digits = "0123456789abcdef"
+    var out = "#"
+    var parts = [c.r, c.g, c.b]
+    if c.a < 255 {
+        parts.add(c.a)
+    }
+    for part in parts {
+        let n = limit(part)
+        out = out + digits.slice(n / 16, n / 16 + 1) + digits.slice(n % 16, n % 16 + 1)
+    }
+    return out
+}
+
+// The color of one pixel. (0, 0) is the top left corner. Outside the image it is transparent.
+pub fn pixel(img: Image, x: int, y: int): Color {
+    if x < 0 or y < 0 or x >= img.width or y >= img.height {
+        return Color { r: 0, g: 0, b: 0, a: 0 }
+    }
+    return unpack(get_raw(img.data, img.width, x, y))
+}
+
+// Paints one pixel. It changes this image (and anything that shares its pixels), so use
+// img.copy() first if you need the original too. Outside the image it does nothing.
+pub fn set(img: Image, x: int, y: int, color: Color) {
+    if x < 0 or y < 0 or x >= img.width or y >= img.height {
+        return
+    }
+    set_raw(img.data, img.width, x, y, pack(color))
+}
+
+// Every pixel, row by row from the top left. On a big image this is a long list: use
+// img.fit(200) first when you only need the colors, like for a palette.
+pub fn pixels(img: Image): [Color] {
+    var out: [Color] = []
+    for y in 0 to img.height - 1 {
+        for x in 0 to img.width - 1 {
+            out.add(unpack(get_raw(img.data, img.width, x, y)))
+        }
+    }
+    return out
+}
+
+// A copy with its own pixels.
+pub fn copy(img: Image): Image {
+    return Image { width: img.width, height: img.height, data: copy_raw(img.data, img.width, img.height) }
+}
+
+// The image at another size. The colors of the pixels that become one are averaged.
+pub fn resize(img: Image, width: int, height: int): Image ! str {
+    let data = resize_raw(img.data, img.width, img.height, width, height)
+    if failed() {
+        return error(error_text())
+    }
+    return Image { width: width, height: height, data: data }
+}
+
+// The image made smaller, so the biggest side has at most this many pixels, keeping the shape.
+// An image that is already small comes back the same.
+pub fn fit(img: Image, size: int): Image {
+    if size <= 0 or (img.width <= size and img.height <= size) {
+        return img
+    }
+    var width = size
+    var height = size
+    if img.width >= img.height {
+        height = img.height * size / img.width
+    } else {
+        width = img.width * size / img.height
+    }
+    if width < 1 {
+        width = 1
+    }
+    if height < 1 {
+        height = 1
+    }
+    return Image { width: width, height: height, data: resize_raw(img.data, img.width, img.height, width, height) }
+}
+
+// The part of the image that starts at (x, y), with this width and height.
+pub fn crop(img: Image, x: int, y: int, width: int, height: int): Image ! str {
+    if x < 0 or y < 0 or width <= 0 or height <= 0 or x + width > img.width or y + height > img.height {
+        return error("the crop goes outside the image ({img.width} x {img.height})")
+    }
+    return Image { width: width, height: height, data: crop_raw(img.data, img.width, x, y, width, height) }
+}
+
+// The average color of the whole image.
+pub fn average(img: Image): Color {
+    let one = img.resize(1, 1) catch img
+    return unpack(get_raw(one.data, one.width, 0, 0))
+}
+
+// Saves as PNG, JPG or BMP, by the end of the name. JPG uses quality 90.
+pub fn save(img: Image, path: str): ! str {
+    save_raw(img.data, img.width, img.height, path, 90)
+    if failed() {
+        return error(error_text())
+    }
+}
+
+// Saves as JPG with a quality from 1 (small file) to 100 (best image).
+pub fn save_jpg(img: Image, path: str, quality: int): ! str {
+    save_raw(img.data, img.width, img.height, path, quality)
+    if failed() {
+        return error(error_text())
+    }
+}

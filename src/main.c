@@ -293,7 +293,9 @@ static int parse_version(const char *text, int parts[3]) {
     return sscanf(text, "%d.%d.%d", &parts[0], &parts[1], &parts[2]) == 3;
 }
 
-/* Asks GitHub for the latest release, for at most 3 seconds. Says nothing when offline. */
+/* Asks GitHub for the latest release, for at most 3 seconds. Says nothing when offline.
+   It reads where github.com/<repo>/releases/latest redirects to (.../releases/tag/v1.2.3)
+   instead of calling the GitHub API, which allows only 60 requests an hour per IP. */
 static void check_new_version(void) {
     int current[3];
     if (!parse_version(JABU_VERSION, current)) return;
@@ -305,10 +307,10 @@ static void check_new_version(void) {
     char file[1100];
     snprintf(folder, sizeof(folder), "%s" DIR_SEPARATOR ".jabu", home);
     if (!make_folders(folder)) return;
-    snprintf(file, sizeof(file), "%s" DIR_SEPARATOR "latest-release.json", folder);
+    snprintf(file, sizeof(file), "%s" DIR_SEPARATOR "latest-release.txt", folder);
 
-    char *const args[] = { curl, "-fsL", "--max-time", "3", "-H", "User-Agent: jabu", "-o", file,
-                           "https://api.github.com/repos/jabulang/jabu/releases/latest", NULL };
+    char *const args[] = { curl, "-fsI", "--max-time", "3", "-H", "User-Agent: jabu", "-o", file,
+                           "https://github.com/jabulang/jabu/releases/latest", NULL };
     if (run_process(args) != 0) {
         remove(file);
         return;
@@ -316,12 +318,9 @@ static void check_new_version(void) {
     char *text = read_file(file);
     remove(file);
     if (text == NULL) return;
-    char error[100];
-    Json *release = json_parse(text, error, sizeof(error));
-    free(text);
-    const char *tag = json_string(release, "tag_name");
+    const char *tag = strstr(text, "/releases/tag/");
     int latest[3];
-    if (tag != NULL && parse_version(tag, latest)) {
+    if (tag != NULL && parse_version(tag + strlen("/releases/tag/"), latest)) {
         int newer = latest[0] != current[0] ? latest[0] > current[0]
                   : latest[1] != current[1] ? latest[1] > current[1]
                   : latest[2] > current[2];
@@ -331,7 +330,7 @@ static void check_new_version(void) {
             printf("You have the latest version\n");
         }
     }
-    json_free(release);
+    free(text);
 }
 
 static void usage(void) {

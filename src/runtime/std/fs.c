@@ -176,3 +176,60 @@ static void jabu_std__fs__remove_raw(const char *path) {
     errno = 0;
     if (remove(path) != 0) jabu_std_fail(jabu_concat_n(3, "could not remove ", path, jabu_std_reason()));
 }
+
+/* Files as bytes: a block from the garbage collector, kept by Jabu as an int (see std/image.c). */
+static int64_t jabu_std_fs_bytes_size = 0;
+
+static int64_t jabu_std__fs__read_bytes_raw(const char *path) {
+    jabu_std_ok();
+    errno = 0;
+    jabu_std_fs_bytes_size = 0;
+    FILE *file = fopen(path, "rb");
+    if (file == NULL) {
+        jabu_std_fail(jabu_concat_n(3, "could not open ", path, jabu_std_reason()));
+        return 0;
+    }
+    size_t capacity = 4096;
+    size_t length = 0;
+    unsigned char *bytes = (unsigned char *)jabu_alloc(capacity);
+    for (;;) {
+        if (length == capacity) {
+            capacity *= 2;
+            bytes = (unsigned char *)jabu_gc_realloc(bytes, capacity);
+        }
+        size_t read = fread(bytes + length, 1, capacity - length, file);
+        if (read == 0) break;
+        length += read;
+    }
+    fclose(file);
+    jabu_std_fs_bytes_size = (int64_t)length;
+    return (int64_t)(intptr_t)bytes;
+}
+
+static int64_t jabu_std__fs__bytes_size_raw(void) { return jabu_std_fs_bytes_size; }
+
+static int64_t jabu_std__fs__byte_raw(int64_t data, int64_t at) {
+    return ((const unsigned char *)(intptr_t)data)[at];
+}
+
+static int64_t jabu_std__fs__bytes_new_raw(int64_t size) {
+    return (int64_t)(intptr_t)jabu_alloc(size > 0 ? (size_t)size : 1);
+}
+
+static void jabu_std__fs__byte_set_raw(int64_t data, int64_t at, int64_t value) {
+    ((unsigned char *)(intptr_t)data)[at] = (unsigned char)value;
+}
+
+static void jabu_std__fs__write_bytes_raw(const char *path, int64_t data, int64_t size) {
+    jabu_std_ok();
+    errno = 0;
+    FILE *file = fopen(path, "wb");
+    if (file == NULL) {
+        jabu_std_fail(jabu_concat_n(3, "could not write ", path, jabu_std_reason()));
+        return;
+    }
+    size_t wrote = size > 0 ? fwrite((const void *)(intptr_t)data, 1, (size_t)size, file) : 0;
+    if (fclose(file) != 0 || wrote != (size_t)(size > 0 ? size : 0)) {
+        jabu_std_fail(jabu_concat_n(3, "could not write ", path, jabu_std_reason()));
+    }
+}
