@@ -3,6 +3,16 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add things, and code that works keeps working.
 
+## Unreleased
+
+### Added
+
+- Functions written by a model: `fn total(order: Order): int ! str = ai "adds up the order"`. Each call asks an OpenAI-compatible server, set by `JABU_AI_KEY`, `JABU_AI_URL` and `JABU_AI_MODEL`, and checks that the answer has the function's type (`str`, `int`, `bool`, `[str]` or `[int]`). With `! str` the error comes back; without it, the program stops.
+
+### Fixed
+
+- `json.parse` reads an emoji written as two `\u` escapes (`\ud83d\ude00`) as one character.
+
 ## 1.11.0
 
 ### Added
