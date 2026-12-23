@@ -11,9 +11,9 @@
 
 </div>
 
-🌳 **Nativa por natureza.** Uma linguagem de programação compilada, simples e rápida.
+**Nativa por natureza.** Uma linguagem de programação compilada, simples e rápida.
 
-🌎 **Português** · [English](README.en.md)
+**Português** · [English](README.en.md)
 
 ```
 fn main() {
@@ -32,55 +32,52 @@ fn double(x: int): int {
 }
 ```
 
-> [!WARNING]
-> 🚧 A Jabu está no começo (versão 0.4). A linguagem ainda vai mudar bastante.
+## Por que Jabu?
 
-## 🤔 Por que Jabu?
+- **Rápida:** vira um programa nativo, sem precisar de Node ou Python instalados.
+- **Erros antes de rodar:** tipos e nomes são conferidos ao compilar, com a linha do problema.
+- **Segura com números:** se uma conta estoura o limite, o programa para em vez de dar um resultado errado.
+- **Texto do jeito certo:** `"Antônio".length` é 7 e `"ação".upper()` é `"AÇÃO"`.
 
-- ⚡ **Rápida:** vira um programa nativo, sem precisar de Node ou Python instalados.
-- 🔍 **Erros antes de rodar:** tipos e nomes são conferidos ao compilar, com a linha do problema.
-- 🔒 **Segura com números:** se uma conta estoura o limite, o programa para em vez de dar um resultado errado.
-- ✍️ **Texto do jeito certo:** `"Antônio".length` é 7 e `"ação".upper()` é `"AÇÃO"`.
+## Instalação
 
-## 📦 Instalação
+A Jabu roda no Windows, no Linux (x86-64 e ARM64) e no Termux, no Android. Mais detalhes em [jabu.vinipires.dev](https://jabu.vinipires.dev).
 
-💻 A Jabu roda no Windows, no Linux (x86-64 e ARM64) e no Termux, no Android. Mais detalhes em [jabu.vinipires.dev](https://jabu.vinipires.dev).
+### Windows
 
-### 🪟 Windows
-
-👉 No PowerShell:
+No PowerShell:
 
 ```
 irm https://jabu.vinipires.dev/install.ps1 | iex
 ```
 
-🎉 Não precisa instalar mais nada: a Jabu já traz um compilador C pequeno (TinyCC). Se você tiver o `gcc` instalado, ela usa ele, e os programas ficam mais rápidos.
+Não precisa instalar mais nada: a Jabu já traz um compilador C pequeno (TinyCC). Se você tiver o `gcc` instalado, ela usa ele, e os programas ficam mais rápidos.
 
-#### 🛡️ "Uma política de Controle de Aplicativo bloqueou este arquivo"
+#### "Uma política de Controle de Aplicativo bloqueou este arquivo"
 
-🚫 Isso é o **Controle Inteligente de Aplicativos** (Smart App Control) do Windows 11. Ele bloqueia todo programa sem assinatura digital, e isso inclui a Jabu e os programas que ela compila no seu PC. O mesmo acontece com C, Rust e Go. Não dá para liberar só um programa, então é preciso desligar:
+Isso é o **Controle Inteligente de Aplicativos** (Smart App Control) do Windows 11. Ele bloqueia todo programa sem assinatura digital, e isso inclui a Jabu e os programas que ela compila no seu PC. O mesmo acontece com C, Rust e Go. Não dá para liberar só um programa, então é preciso desligar:
 
-1. 🔐 Abra **Segurança do Windows**.
-2. 🧭 Vá em **Controle de aplicativos e do navegador** → **Configurações do Controle Inteligente de Aplicativos**.
-3. 📴 Escolha **Desativado**.
+1. Abra **Segurança do Windows**.
+2. Vá em **Controle de aplicativos e do navegador** → **Configurações do Controle Inteligente de Aplicativos**.
+3. Escolha **Desativado**.
 
-🔄 Depois é só rodar `jabu version` de novo.
+Depois é só rodar `jabu version` de novo.
 
-### 🐧 Linux, macOS e Termux
+### Linux, macOS e Termux
 
-👉 No terminal:
+No terminal:
 
 ```
 curl -fsSL https://jabu.vinipires.dev/install.sh | sh
 ```
 
-🧰 Precisa de um compilador C: no Ubuntu, `sudo apt install build-essential`, no Mac, `xcode-select --install`, e no Termux, `pkg install clang`.
+Precisa de um compilador C: no Ubuntu, `sudo apt install build-essential`, no Mac, `xcode-select --install`, e no Termux, `pkg install clang`.
 
-⬆️ Para atualizar depois, é só rodar `jabu update`.
+Para atualizar depois, é só rodar `jabu update`.
 
-### 🔧 Sem o instalador
+### Sem o instalador
 
-⬇️ Baixe o arquivo do seu sistema em [Releases](https://github.com/jabulang/jabu/releases), ou compile o código:
+Baixe o arquivo do seu sistema em [Releases](https://github.com/jabulang/jabu/releases), ou compile o código:
 
 ```
 git clone https://github.com/jabulang/jabu.git
@@ -89,7 +86,7 @@ make
 sudo make install
 ```
 
-## 🚀 Uso
+## Uso
 
 ```
 jabu run hello.jabu     # compila e roda, sem deixar arquivo na pasta
@@ -101,7 +98,7 @@ jabu version            # mostra a versão
 jabu update             # atualiza a Jabu
 ```
 
-## 🎁 Pacotes
+## Pacotes
 
 ```
 jabu init               # cria jabu.json, main.jabu e .gitignore
@@ -110,38 +107,37 @@ jabu install            # instala tudo que está no jabu.json
 jabu remove discord     # remove um pacote
 ```
 
-📂 Os pacotes ficam em `jabu_modules/` e são usados com `import discord`.
-📋 Veja a lista e como publicar o seu em [jabulang/packages](https://github.com/jabulang/packages).
+Os pacotes ficam em `jabu_modules/` e são usados com `import discord`.
+Veja a lista e como publicar o seu em [jabulang/packages](https://github.com/jabulang/packages).
 
-## ✅ O que já existe
+## O que já existe
 
-| ✨ Recurso | Exemplo |
+| Recurso | Exemplo |
 | --- | --- |
-| 📌 Variáveis | `let nome = "Ana"` (fixa) e `var idade = 20` (muda) |
-| 🏷️ Tipos | `int`, `bool`, `str` |
-| 🧩 Funções | `fn dobro(x: int): int { return x * 2 }` |
-| 🎯 Funções como valor | `let f: fn(int): int = dobro`, `aplicar(dobro, 5)`, listas e structs com funções |
-| 🔀 Condições | `if`, `else if`, `else` |
-| 🔁 Repetição | `for i in 1 to 10`, `while`, `break`, `continue` |
-| 🧱 Structs | `struct User { name: str }` e `User { name: "Ana" }` |
-| 📝 Listas | `[1, 2, 3]`, `[int]`, `xs[0]`, `.add()`, `.remove()`, `.has()`, `for x in xs`, `for i, x in xs` |
-| 🗺️ Mapas | `{"Ana": 20}`, `{str: int}`, `idades["Ana"]`, `.get()`, `.has()`, `.remove()`, `for nome, idade in idades` |
-| ❓ Opcionais | `int?`, `none`, `valor ?? 0`, `if let x = valor { }` |
-| 💥 Erros | `fn dividir(a: int, b: int): int ! str`, `return error("...")`, `dividir(1, 0)?`, `catch` |
-| ➕ Operadores | `+ - * / %`, `== != < <= > >=`, `and`, `or`, `!` |
-| 🧠 Memória | liberada sozinha por um coletor de lixo, como no Go |
-| 💬 Texto | `"Olá, {nome}!"`, `.split()`, `.replace()`, `.slice()`, `.index_of()`, `.to_int()`, `.join()` e mais |
-| ⌨️ Entrada e saída | `print(x)` e `input("pergunta")` |
-| 🧬 Módulos | `import math`, `import lib/math as m`, `import math: dobro`, e `pub fn` para exportar |
-| 📦 Pacotes | `jabu install nome`, `import nome`, e um `jabu.json` com as dependências |
-| 📁 Arquivos | `import jabu/fs`, `fs.read("a.txt")?`, `fs.write(...)`, `fs.list("pasta")` |
-| 🗃️ JSON | `import jabu/json`, `json.parse(texto)?`, `json.encode(valor)` |
-| 🌐 Web | `import jabu/http`, servidor com rotas e `http.fetch` para chamar APIs |
-| 🔌 WebSocket | `import jabu/ws`, `ws.connect("wss://...")`, `ws.send`, `ws.receive` |
-| 🤖 IA | `fn resumo(t: str): str ! str = ai "resume o texto"` |
-| ⏰ Tempo e ambiente | `jabu/time` (`now`, `sleep`, `format`) e `jabu/env` (`get`, `args`) |
+| Variáveis | `let nome = "Ana"` (fixa) e `var idade = 20` (muda) |
+| Tipos | `int`, `bool`, `str` |
+| Funções | `fn dobro(x: int): int { return x * 2 }` |
+| Funções como valor | `let f: fn(int): int = dobro`, `aplicar(dobro, 5)`, listas e structs com funções |
+| Condições | `if`, `else if`, `else` |
+| Repetição | `for i in 1 to 10`, `while`, `break`, `continue` |
+| Structs | `struct User { name: str }` e `User { name: "Ana" }` |
+| Listas | `[1, 2, 3]`, `[int]`, `xs[0]`, `.add()`, `.remove()`, `.has()`, `for x in xs`, `for i, x in xs` |
+| Mapas | `{"Ana": 20}`, `{str: int}`, `idades["Ana"]`, `.get()`, `.has()`, `.remove()`, `for nome, idade in idades` |
+| Opcionais | `int?`, `none`, `valor ?? 0`, `if let x = valor { }` |
+| Erros | `fn dividir(a: int, b: int): int ! str`, `return error("...")`, `dividir(1, 0)?`, `catch` |
+| Operadores | `+ - * / %`, `== != < <= > >=`, `and`, `or`, `!` |
+| Memória | liberada sozinha por um coletor de lixo, como no Go |
+| Texto | `"Olá, {nome}!"`, `.split()`, `.replace()`, `.slice()`, `.index_of()`, `.to_int()`, `.join()` e mais |
+| Entrada e saída | `print(x)` e `input("pergunta")` |
+| Módulos | `import math`, `import lib/math as m`, `import math: dobro`, e `pub fn` para exportar |
+| Pacotes | `jabu install nome`, `import nome`, e um `jabu.json` com as dependências |
+| Arquivos | `import jabu/fs`, `fs.read("a.txt")?`, `fs.write(...)`, `fs.list("pasta")` |
+| JSON | `import jabu/json`, `json.parse(texto)?`, `json.encode(valor)` |
+| Web | `import jabu/http`, servidor com rotas e `http.fetch` para chamar APIs |
+| WebSocket | `import jabu/ws`, `ws.connect("wss://...")`, `ws.send`, `ws.receive` |
+| Tempo e ambiente | `jabu/time` (`now`, `sleep`, `format`) e `jabu/env` (`get`, `args`) |
 
-## 🌐 Uma API em Jabu
+## Uma API em Jabu
 
 ```
 import jabu/http
@@ -158,12 +154,12 @@ fn main() {
 }
 ```
 
-## 📚 Documentação
+## Documentação
 
-📖 Tudo sobre a linguagem e a biblioteca padrão, com exemplos, está em [docs](docs/README.md).
-👀 Veja também os programas em [examples](examples).
+Tudo sobre a linguagem e a biblioteca padrão, com exemplos, está em [docs](docs/README.md).
+Veja também os programas em [examples](examples).
 
-## 🛠️ Desenvolvimento
+## Desenvolvimento
 
 ```
 make debug   # compila com checagens de memória
@@ -171,10 +167,10 @@ make test    # roda os testes
 python3 tools/check_docs.py   # confere os exemplos da documentação
 ```
 
-## 💜 Comunidade
+## Comunidade
 
-💬 Entre no [Discord](https://discord.gg/EQHv5rhUmX) para tirar dúvidas e acompanhar o desenvolvimento.
+Entre no [Discord](https://discord.gg/EQHv5rhUmX) para tirar dúvidas e acompanhar o desenvolvimento.
 
-## 📄 Licença
+## Licença
 
-⚖️ [MIT](LICENSE)
+[MIT](LICENSE)

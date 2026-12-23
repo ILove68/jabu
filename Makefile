@@ -1,4 +1,4 @@
-VERSION := 1.11.0
+VERSION := 1.12.0
 
 CC      ?= cc
 CFLAGS  := -std=c11 -Wall -Wextra -pedantic -DJABU_VERSION=\"$(VERSION)\"
@@ -15,7 +15,7 @@ TCC_URL := https://download.savannah.gnu.org/releases/tinycc/tcc-0.9.27-win64-bi
 all: build/jabu
 
 EMBEDDED := src/runtime_embedded.h src/std_embedded.h
-EMBED_FROM := $(wildcard src/runtime/*.c src/runtime/std/*.c src/std/*.jabu) tools/embed_runtime.py
+EMBED_FROM := $(wildcard src/runtime/*.c src/runtime/std/*.c src/runtime/std/vendor/*.h src/std/*.jabu) tools/embed_runtime.py
 
 # The runtime and the std are written into the compiler, so it works with no extra files.
 $(EMBEDDED) &: $(EMBED_FROM)

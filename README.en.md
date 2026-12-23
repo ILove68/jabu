@@ -32,9 +32,6 @@ fn double(x: int): int {
 }
 ```
 
-> [!WARNING]
-> Jabu is at an early stage (version 0.4). The language will still change a lot.
-
 ## Why Jabu?
 
 - **Fast:** compiles to a native program, with no Node or Python needed.
