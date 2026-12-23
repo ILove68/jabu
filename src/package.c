@@ -823,6 +823,11 @@ int package_script(const char *self, const char *name, int count, char **extra, 
     snprintf(depth_value, sizeof(depth_value), "JABU_SCRIPT_DEPTH=%d", depth + 1);
     set_variable(depth_value);
 
+    /* jabu test looks at this: in the script "test", it is the command and not the script again */
+    char script_value[300];
+    snprintf(script_value, sizeof(script_value), "JABU_SCRIPT=%s", name);
+    set_variable(script_value);
+
     printf("> %s: %s\n", name, script);
     fflush(stdout);
     if (chdir(folder) != 0) {

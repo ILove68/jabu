@@ -72,6 +72,7 @@ fn main() {
 | `jabu run` | roda o projeto da pasta (o `main` do `jabu.json`) |
 | `jabu check app.jabu` | só procura erros, sem rodar |
 | `jabu build app.jabu` | cria o executável na pasta `build/` |
+| `jabu test` | roda [os testes](std/tests.md) da pasta, ou de outra: `jabu test testes` |
 | `jabu init` | começa um projeto novo |
 | `jabu install nome` | instala um pacote |
 | `jabu remove nome` | remove um pacote |
@@ -88,7 +89,7 @@ Comandos que você usa sempre podem ganhar um nome, no `jabu.json`:
 "scripts": {
   "start": "jabu run .",
   "start:prod": "JABU_ENV=production jabu run .",
-  "test": "jabu run testes.jabu"
+  "test": "jabu test testes"
 }
 ```
 

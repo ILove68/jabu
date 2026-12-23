@@ -21,6 +21,8 @@ int run_program(char *const args[]);
 char *read_file(const char *path);
 int file_exists(const char *path);
 int folder_exists(const char *path);
+/* A symbolic link (or a junction, on Windows). */
+int is_link(const char *path);
 
 /* Creates a folder and the folders above it. Returns 1 when the folder exists at the end. */
 int make_folders(const char *path);

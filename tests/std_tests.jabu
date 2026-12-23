@@ -1,0 +1,19 @@
+import jabu/tests
+
+fn main() {
+    tests.test([
+        tests.Test {
+            description: "soma",
+            handler: fn(): bool { return 1 + 1 == 2 },
+        },
+        tests.Test {
+            description: "texto",
+            handler: fn(): bool { return "jup".length == 3 },
+        },
+        tests.Test {
+            description: "falha de propósito",
+            handler: fn(): bool { return 1 + 1 == 3 },
+        },
+    ])
+    tests.test([])
+}

@@ -1,0 +1,74 @@
+// jabu/tests: a small test framework. You list the cases, it runs each one
+// and shows what passed, what failed and the final score.
+//
+//   import jabu/tests
+//
+//   tests.test([
+//       tests.Test {
+//           description: "soma",
+//           handler: fn(): bool { return 1 + 1 == 2 },
+//       },
+//   ])
+//
+// "jabu test" finds every .test.jabu file, runs them all and adds up the results.
+
+extern fn colors_raw(): bool
+extern fn clock_raw(): int
+extern fn in_runner_raw(): bool
+extern fn begin_raw(count: int)
+extern fn case_raw(description: str)
+extern fn result_raw(passed: bool)
+
+// One case: the name shown in the report, and the function that runs it.
+// The handler returns true when the test passed and false when it failed.
+pub struct Test {
+    description: str
+    handler: fn(): bool
+}
+
+// Colors only in a terminal, so a file or a pipe gets clean text.
+fn paint(text: str, code: int): str {
+    if colors_raw() {
+        return "\e[{code}m{text}\e[0m"
+    }
+    return text
+}
+
+// How long a slow case took. Fast ones show nothing.
+fn slow(milliseconds: int): str {
+    if milliseconds < 100 {
+        return ""
+    }
+    return paint(" ({milliseconds} ms)", 2)
+}
+
+// Runs the cases in order, prints a line for each one and the score at the end.
+pub fn test(cases: [Test]) {
+    var passed = 0
+    begin_raw(cases.length)
+    for case in cases {
+        case_raw(case.description)
+        let start = clock_raw()
+        let ok = case.handler()
+        let took = slow(clock_raw() - start)
+        result_raw(ok)
+        if ok {
+            passed = passed + 1
+            print("  {paint("✓", 32)} {case.description}{took}")
+        } else {
+            print("  {paint("✗", 31)} {paint(case.description, 31)}{took}")
+        }
+    }
+
+    // jabu test shows one score for all the files
+    if in_runner_raw() {
+        return
+    }
+    let failed = cases.length - passed
+    var score = paint("{passed} passed", 32)
+    if failed > 0 {
+        score = score + ", " + paint("{failed} failed", 31)
+    }
+    print("")
+    print("  {score}")
+}

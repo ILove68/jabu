@@ -32,6 +32,7 @@ Já vem com a Jabu. É só dar `import`:
 - [jabu/term](std/term.md): teclas uma a uma, cores e cursor, pra menus e jogos no terminal
 - [jabu/crypto](std/crypto.md): SHA-256, HMAC, base64, números aleatórios seguros, UUID e Ed25519
 - [jabu/image](std/image.md): abrir, redimensionar, cortar e salvar imagens, e ler as cores dos pixels
+- [jabu/tests](std/tests.md): testar seu código, com o que passou, o que falhou e o placar final
 
 ## Guias
 

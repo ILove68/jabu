@@ -3,6 +3,13 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add things, and code that works keeps working.
 
+## Unreleased
+
+### Added
+
+- `jabu/tests`, a small test framework: `tests.test([...])` runs a list of `tests.Test` (a `description` and a `handler` that returns `true` when it passed), and shows what passed, what failed and the final score. Colors show only in a terminal.
+- `jabu test [folder or file]` finds every `.test.jabu` file, compiles and runs each one, and adds up the results. It exits with 1 when something failed, did not compile or stopped in the middle. A script called `test` in `jabu.json` still comes first, and can call `jabu test folder` itself.
+
 ## 1.12.0
 
 ### Added

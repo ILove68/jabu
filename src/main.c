@@ -23,6 +23,7 @@
 #include "json.h"
 #include "package.h"
 #include "system.h"
+#include "test.h"
 #include "parser.h"
 
 #ifndef JABU_VERSION
@@ -341,9 +342,10 @@ static void usage(void) {
         "  run [file]        build and run the program (no file: the project in jabu.json)\n"
         "  build [file]      build the program into build/\n"
         "  check [file]      look for errors without building\n"
+        "  test [folder]     run the tests: every .test.jabu file\n"
         "  info file         what each name in the file is, for editors (add --stdin to read the text)\n"
         "  lsp               language server for editors (Neovim, Zed, Helix...)\n"
-        "  <script>          a script of jabu.json: jabu start, jabu test, jabu run start:prod\n"
+        "  <script>          a script of jabu.json: jabu start, jabu dev, jabu run start:prod\n"
         "  init              create jabu.json and main.jabu here\n"
         "  init <template> [folder]  a project from a template: jabu init jup:bot meu-bot\n"
         "  install [name]    install packages (all of jabu.json, or the ones named)\n"
@@ -375,6 +377,50 @@ static char *read_stdin(void) {
     }
     text[size] = '\0';
     return text;
+}
+
+/* jabu test --compile file binary: how jabu test compiles each file, in a process of its own. */
+static int compile_test(const char *path, const char *destination) {
+    Arena arena;
+    arena_init(&arena);
+    Program program;
+    char binary[1400];
+    int ok = load_program(path, &arena, &program) && build(&program, path, 1, binary, sizeof(binary));
+    if (ok && rename(binary, destination) != 0) {
+        fprintf(stderr, "error: could not write %s\n", destination);
+        remove(binary);
+        ok = 0;
+    }
+    arena_free(&arena);
+    free_modules();
+    return ok ? 0 : 1;
+}
+
+/* jabu test: the script "test" of jabu.json when there is one, or every test of the folder.
+   Inside that script, "jabu test" is always the command, so "test": "jabu test src" works. */
+static int test(int argc, char **argv) {
+    if (argc == 5 && strcmp(argv[2], "--compile") == 0) return compile_test(argv[3], argv[4]);
+
+    char folder[1024];
+    char self[1100];
+    char temp[1100];
+    if (!own_folder(folder, sizeof(folder)) || !cache_folder(temp, sizeof(temp))) {
+        fprintf(stderr, "error: jabu test could not find its own folder\n");
+        return 1;
+    }
+    snprintf(self, sizeof(self), "%s" DIR_SEPARATOR "jabu" EXE_SUFFIX, folder);
+
+    const char *inside = getenv("JABU_SCRIPT");
+    if (inside == NULL || strcmp(inside, "test") != 0) {
+        int found = 0;
+        int status = package_script(self, "test", argc - 2, argv + 2, &found);
+        if (found) return status;
+    }
+    if (argc > 3) {
+        fprintf(stderr, "error: jabu test takes one folder or file: jabu test tests\n");
+        return 1;
+    }
+    return command_test(self, temp, argc == 3 ? argv[2] : ".");
 }
 
 int main(int argc, char **argv) {
@@ -413,6 +459,8 @@ int main(int argc, char **argv) {
     if (argc == 2 && strcmp(argv[1], "update") == 0) {
         return update();
     }
+
+    if (argc >= 2 && strcmp(argv[1], "test") == 0) return test(argc, argv);
 
     if (argc == 2 && strcmp(argv[1], "lsp") == 0) {
         char folder[1024];
