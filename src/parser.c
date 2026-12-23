@@ -15,6 +15,7 @@ typedef struct {
     FnDecl *anon;       /* the fn(...) { } written inside expressions; they join the file's functions at the end */
     int anon_count;
     int anon_capacity;
+    int uses_ai;        /* a fn ... = ai "..." was found, so the file needs jabu/ai */
 } Parser;
 
 static void error_at(Parser *parser, Token token, const char *message) {
@@ -845,6 +846,98 @@ static Expr *parse_anon_fn(Parser *parser) {
     return new_expr(parser, EXPR_NAME, fn.name);
 }
 
+static char *add_text(char *out, const char *start, int length) {
+    memcpy(out, start, (size_t)length);
+    return out + length;
+}
+
+/* fn total(order: Order): int = ai "adds up the order"
+   The body becomes a call to jabu/ai, written as Jabu code and parsed like any other:
+   { return __ai.int_or_stop("total", "adds up the order", "order (Order): {order}\n") }
+   With ": int ! str" it is __ai.int, which gives the error back in place of stopping. */
+static void parse_ai_body(Parser *parser, FnDecl *fn) {
+    Token at = parser->previous;
+    if (!check(parser, TOKEN_IDENT) || parser->current.length != 2 || memcmp(parser->current.start, "ai", 2) != 0) {
+        error_at(parser, parser->current, "expected 'ai \"what the function does\"' after '='");
+        return;
+    }
+    advance(parser);
+    expect(parser, TOKEN_STRING, "expected what the function does, in quotes, after 'ai'");
+    if (parser->panic) return;
+    Token prompt = parser->previous;
+
+    static const char *const types[][2] = {
+        { "str", "text" }, { "int", "int" }, { "bool", "bool" }, { "[str]", "texts" }, { "[int]", "ints" }
+    };
+    const char *call = NULL;
+    int can_fail = 0;
+    if (fn->has_return_type) {
+        char type[16];
+        int length = 0;
+        for (int i = 0; i < fn->return_type.length; i++) {
+            char c = fn->return_type.start[i];
+            if (isspace((unsigned char)c)) continue;
+            if (length == (int)sizeof(type) - 1) {
+                length = 0;   /* longer than any type that works */
+                break;
+            }
+            type[length++] = c;
+        }
+        type[length] = '\0';
+        if (length > 4 && strcmp(type + length - 4, "!str") == 0) {
+            can_fail = 1;
+            type[length - 4] = '\0';
+        }
+        for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
+            if (strcmp(type, types[i][0]) == 0) call = types[i][1];
+        }
+    }
+    if (call == NULL) {
+        error_at(parser, fn->has_return_type ? fn->return_type : at,
+                 "an ai function must say what it returns: str, int, bool, [str] or [int], alone or with '! str'");
+        return;
+    }
+
+    /* each parameter shows up as name (type): {name}, where the type can have braces to escape */
+    size_t size = 128 + (size_t)fn->name.length + (size_t)prompt.length;
+    for (int i = 0; i < fn->param_count; i++) {
+        size += 2 * (size_t)fn->params[i].name.length + 2 * (size_t)fn->params[i].type.length + 16;
+    }
+    char *code = arena_alloc(parser->arena, size);
+    char *out = code;
+    out += sprintf(out, "{ return __ai.%s%s(\"", call, can_fail ? "" : "_or_stop");
+    out = add_text(out, fn->name.start, fn->name.length);
+    out = add_text(out, "\", ", 3);
+    out = add_text(out, prompt.start, prompt.length);
+    out = add_text(out, ", \"", 3);
+    for (int i = 0; i < fn->param_count; i++) {
+        Token name = fn->params[i].name;
+        Token type = fn->params[i].type;
+        out = add_text(out, name.start, name.length);
+        out = add_text(out, " (", 2);
+        for (int c = 0; c < type.length; c++) {
+            if (type.start[c] == '{' || type.start[c] == '}') *out++ = '\\';
+            *out++ = isspace((unsigned char)type.start[c]) ? ' ' : type.start[c];
+        }
+        out = add_text(out, "): {", 4);
+        out = add_text(out, name.start, name.length);
+        out = add_text(out, "}\\n", 3);
+    }
+    out = add_text(out, "\") }", 4);
+    *out = '\0';
+
+    Parser inner;
+    memset(&inner, 0, sizeof(inner));
+    inner.arena = parser->arena;
+    inner.path = parser->path;
+    lexer_init(&inner.lexer, code);
+    inner.lexer.line = prompt.line;
+    advance(&inner);
+    fn->body = parse_block(&inner);
+    if (inner.had_error) parser->had_error = 1;
+    parser->uses_ai = 1;
+}
+
 static void parse_fn_rest(Parser *parser, FnDecl *fn) {
     int capacity = 0;
     if (!check(parser, TOKEN_RPAREN)) {
@@ -873,6 +966,10 @@ static void parse_fn_rest(Parser *parser, FnDecl *fn) {
     if (fn->is_extern) {
         fn->body.items = NULL;
         fn->body.count = 0;
+        return;
+    }
+    if (!fn->is_anon && match(parser, TOKEN_EQUAL)) {
+        parse_ai_body(parser, fn);
         return;
     }
     fn->body = parse_block(parser);
@@ -937,6 +1034,15 @@ int parse_program(const char *source, const char *path, Arena *arena, Program *p
     for (int i = 0; i < parser.anon_count; i++) {
         program->fns = grow(&parser, program->fns, program->fn_count, &capacity, sizeof(FnDecl));
         program->fns[program->fn_count++] = parser.anon[i];
+    }
+
+    if (parser.uses_ai) {
+        /* import jabu/ai as __ai: a name of its own, so it never clashes with the file's names */
+        program->imports = grow(&parser, program->imports, program->import_count, &import_capacity, sizeof(Import));
+        Import *import = &program->imports[program->import_count++];
+        memset(import, 0, sizeof(*import));
+        import->path = (Token){ TOKEN_IDENT, "jabu/ai", 7, 1 };
+        import->name = (Token){ TOKEN_IDENT, "__ai", 4, 1 };
     }
 
     return !parser.had_error;

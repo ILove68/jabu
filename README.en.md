@@ -138,6 +138,7 @@ See the list and how to publish yours at [jabulang/packages](https://github.com/
 | JSON | `import jabu/json`, `json.parse(text)?`, `json.encode(value)` |
 | Web | `import jabu/http`, a server with routes, and `http.fetch` to call APIs |
 | WebSocket | `import jabu/ws`, `ws.connect("wss://...")`, `ws.send`, `ws.receive` |
+| AI | `fn summary(t: str): str ! str = ai "sums up the text"` |
 | Time and environment | `jabu/time` (`now`, `sleep`, `format`) and `jabu/env` (`get`, `args`) |
 
 ## An API in Jabu

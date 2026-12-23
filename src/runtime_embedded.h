@@ -465,6 +465,24 @@ static const char *std_core_runtime[] = {
     NULL
 };
 
+static const char *std_ai_runtime[] = {
+    "/* std/ai: stops the program when an ai function that can't give an error back fails. */\n",
+    "#ifndef JABU_RUNTIME\n",
+    "#include \"../editor.h\"\n",
+    "#include \"../gc.c\"\n",
+    "#include \"../text.c\"\n",
+    "#include \"core.c\"\n",
+    "#endif\n",
+    "\n",
+    "\n",
+    "static void jabu_std__ai__stop(const char *message) {\n",
+    "    fflush(stdout);\n",
+    "    fprintf(stderr, \"error: %s\\n\", message);\n",
+    "    exit(101);\n",
+    "}\n",
+    NULL
+};
+
 static const char *std_crypto_runtime[] = {
     "/* std/crypto: hashes, HMAC, base64, hex, secure random numbers, UUIDs and\n",
     "   Ed25519 signatures, all written here in plain C: nothing to install. */\n",
@@ -13596,6 +13614,7 @@ typedef struct {
 } StdRuntime;
 
 static const StdRuntime std_runtimes[] = {
+    { "ai", std_ai_runtime },
     { "crypto", std_crypto_runtime },
     { "env", std_env_runtime },
     { "fs", std_fs_runtime },

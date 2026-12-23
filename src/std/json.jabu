@@ -243,8 +243,17 @@ pub fn parse(text: str): Value ! str {
                     } else if e == "b" or e == "f" {
                         out = out + ""
                     } else if e == "u" and i + 4 < c.length {
-                        out = out + char_of(hex(c[i + 1] + c[i + 2] + c[i + 3] + c[i + 4]))
+                        var code = hex(c[i + 1] + c[i + 2] + c[i + 3] + c[i + 4])
                         i = i + 4
+                        // an emoji comes as two \u, a pair that makes one character
+                        if code >= 55296 and code <= 56319 and i + 6 < c.length and c[i + 1] == "\\" and c[i + 2] == "u" {
+                            let low = hex(c[i + 3] + c[i + 4] + c[i + 5] + c[i + 6])
+                            if low >= 56320 and low <= 57343 {
+                                code = 65536 + (code - 55296) * 1024 + (low - 56320)
+                                i = i + 6
+                            }
+                        }
+                        out = out + char_of(code)
                     } else {
                         out = out + e
                     }
