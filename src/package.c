@@ -770,6 +770,35 @@ int package_script_names(char *out, size_t size) {
     return count;
 }
 
+/* The script with "jabu" at the start of each command written as this jabu's path,
+   so "jabu a && jabu b" works even if jabu isn't in the PATH. */
+static char *with_own_jabu(const char *self, const char *script) {
+    size_t self_size = strlen(self) + 2;
+    size_t size = strlen(script) + 1;
+    for (const char *p = script; (p = strstr(p, "jabu")) != NULL; p++) size += self_size;
+    char *out = malloc(size);
+    if (out == NULL) return NULL;
+    size_t n = 0;
+    int command_start = 1;
+    for (const char *p = script; *p != '\0';) {
+        if (command_start && strncmp(p, "jabu", 4) == 0 && (p[4] == ' ' || p[4] == '\0')) {
+            n += (size_t)snprintf(out + n, size - n, "\"%s\"", self);
+            p += 4;
+            command_start = 0;
+            continue;
+        }
+        char c = *p++;
+        out[n++] = c;
+        if (c == '&' || c == '|' || c == ';' || c == '(') {
+            command_start = 1;
+        } else if (c != ' ' && c != '\t') {
+            command_start = 0;
+        }
+    }
+    out[n] = '\0';
+    return out;
+}
+
 int package_script(const char *self, const char *name, int count, char **extra, int *found) {
     *found = 0;
     char folder[1024];
@@ -807,6 +836,13 @@ int package_script(const char *self, const char *name, int count, char **extra, 
                 strchr(script, '>') != NULL || strchr(script, '<') != NULL || strchr(script, ';') != NULL;
     int status;
     if (shell) {
+        /* "jabu a && jabu b": each "jabu" that starts a command is this same jabu */
+        char *line_script = with_own_jabu(self, script);
+        if (line_script == NULL) {
+            json_free(project);
+            return 1;
+        }
+        script = line_script;
         size_t size = strlen(script) + 1;
         for (int i = 0; i < count; i++) size += strlen(extra[i]) + 3;
         char *line = malloc(size);
@@ -820,8 +856,22 @@ int package_script(const char *self, const char *name, int count, char **extra, 
             strcat(line, extra[i]);
             strcat(line, "\"");
         }
+#ifdef _WIN32
+        /* cmd.exe drops the first and last quote of a line that starts with one */
+        size_t wrapped_size = strlen(line) + 3;
+        char *wrapped = malloc(wrapped_size);
+        if (wrapped != NULL) {
+            snprintf(wrapped, wrapped_size, "\"%s\"", line);
+            status = system(wrapped);
+            free(wrapped);
+        } else {
+            status = 1;
+        }
+#else
         status = system(line);
+#endif
         free(line);
+        free(line_script);
 #ifndef _WIN32
         if (status != -1) status = WIFEXITED(status) ? WEXITSTATUS(status) : 1;
 #endif
@@ -1114,6 +1164,7 @@ int command_init_template(const char *source, const char *destination) {
     int has_dependencies = dependencies != NULL && dependencies->kind == JSON_OBJECT && dependencies->count > 0;
     Json *scripts = json_get(project, "scripts");
     int has_start = scripts != NULL && json_string(scripts, "start") != NULL;
+    int has_dev = scripts != NULL && json_string(scripts, "dev") != NULL;
     json_free(project);
 
     if (has_dependencies) {
@@ -1122,6 +1173,6 @@ int command_init_template(const char *source, const char *destination) {
     }
     printf("\nReady! Now:\n");
     if (destination != NULL) printf("  cd %s\n", destination);
-    printf("  %s\n", has_start ? "jabu start" : "jabu run");
+    printf("  %s\n", has_dev ? "jabu dev" : has_start ? "jabu start" : "jabu run");
     return 0;
 }

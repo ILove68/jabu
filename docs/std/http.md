@@ -38,7 +38,17 @@ http.delete("/usuarios/:id", apagar)
 
 Uma parte com `:` no começo é um parâmetro. Com a rota `/usuarios/:id`, quem acessa `/usuarios/7` chega na função com `req.params["id"]` valendo `"7"`.
 
+Um `*` no começo da última parte pega o resto do caminho, com as barras. Com `/docs/*pagina`, quem acessa `/docs/guias/api` chega com `req.params["pagina"]` valendo `"guias/api"`. Só `/docs` não entra nessa rota: pra ele, faça outra.
+
 Você não precisa tratar caminho que não existe: a Jabu responde 404 sozinha. Se o caminho existe mas com outro método (um `POST` numa rota só de `GET`), ela responde 405.
+
+Pra ter sua própria página de não encontrado, coloque um `http.fallback` na lista. Ele só é chamado quando nenhuma outra rota serve:
+
+```
+http.fallback(fn(req) {
+    return http.html(404, "<h1>Essa página não existe</h1>")
+})
+```
 
 ## O que chega: `http.Request`
 
@@ -61,6 +71,31 @@ Você não precisa tratar caminho que não existe: a Jabu responde 404 sozinha. 
 | `http.redirect(url)` | manda o navegador pra outro endereço |
 | `http.with_header(resp, nome, valor)` | a mesma resposta com mais um cabeçalho |
 | `http.cors(resp)` | libera a resposta pra sites em outro domínio |
+| `http.file(caminho)` | um arquivo do disco, do jeito que ele é: imagem, fonte, PDF |
+
+## Arquivos e imagens
+
+O `http.file` manda um arquivo inteiro, byte por byte, com o tipo certo pela extensão (`image/png` pra `.png`). Se o arquivo não existe, ele responde 404.
+
+Pra servir uma pasta inteira, como as imagens e o CSS de um site, use o `http.static`:
+
+```jabu
+import jabu/http
+
+fn main() {
+    let rotas = [
+        http.get("/", fn(req) {
+            return http.html(200, "<link rel=\"stylesheet\" href=\"/estilo.css\"><img src=\"/logo.png\">")
+        }),
+        http.static("/", "public"),
+    ]
+    http.serve(8080, rotas) catch e {
+        print(e)
+    }
+}
+```
+
+Com isso, `/logo.png` responde com `public/logo.png`. Ele não sai da pasta (`..` não passa) e não mostra arquivo escondido (os que começam com `.`). Se o arquivo não existe, a Jabu continua procurando nas outras rotas, então o `static` pode ficar em qualquer lugar da lista. Também dá pra pôr num caminho: `http.static("/arquivos", "uploads")`.
 
 ## Uma API com JSON
 
@@ -128,4 +163,3 @@ O `fetch` usa o `curl` do sistema, que já vem no Windows 10 e 11 e na maioria d
 
 - O servidor atende uma requisição de cada vez. Pra maioria das APIs não faz diferença, mas uma rota que demora segura as outras.
 - Pra WebSocket, use o [jabu/ws](ws.md).
-- Ainda não dá pra servir arquivo binário, como imagem.

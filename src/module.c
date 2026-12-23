@@ -8,6 +8,7 @@
 #include "system.h"
 #include "std_embedded.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -181,6 +182,11 @@ static int module_for_file(const Module *module, int line, char *path, char *ful
     }
     if (file_length > 5 && memcmp(file_name + file_length - 5, ".jabu", 5) == 0) file_length -= 5;
     file_name[file_length] = '\0';
+    /* the prefix ends up in C names: "[id].jabu" (a jabux page) becomes "_id_" */
+    for (int c = 0; c < file_length; c++) {
+        unsigned char ch = (unsigned char)file_name[c];
+        if (ch < 0x80 && !isalnum(ch) && ch != '_') file_name[c] = '_';
+    }
 
     char prefix[128];
     snprintf(prefix, sizeof(prefix), "%s.", file_name);

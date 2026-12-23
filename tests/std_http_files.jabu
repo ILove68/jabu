@@ -1,0 +1,18 @@
+import jabu/http
+
+fn main() {
+    print(http.match_path("/docs/*pagina", "/docs/a/b") ?? {})
+    print(http.match_path("/docs/*pagina", "/docs") ?? {"nada": "sim"})
+    print(http.match_path("/*arquivo", "/logo.png") ?? {})
+    print(http.match_path("/users/:id", "/users/7") ?? {})
+    print(http.content_type("public/logo.PNG"))
+    print(http.content_type("estilo.css"))
+    print(http.content_type("sem-extensao"))
+    let achou = http.file("tests/pasta/tipos.jabu")
+    print("{achou.status} {achou.file}")
+    let faltou = http.file("tests/nao-existe.png")
+    print(faltou.status)
+    print(http.static("/", "public").path)
+    print(http.static("/arquivos/", "public").path)
+    print(http.fallback(fn(req) { return http.text(404, "x") }).method)
+}

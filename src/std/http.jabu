@@ -20,6 +20,8 @@ extern fn write_raw(client: int, data: str)
 extern fn close_raw(client: int)
 extern fn fetch_raw(method: str, url: str, headers: str, body: str): str
 extern fn byte_length(text: str): int
+extern fn file_size_raw(path: str): int
+extern fn send_file_raw(client: int, path: str)
 extern fn failed(): bool
 extern fn error_text(): str
 
@@ -39,12 +41,14 @@ pub struct Response {
     status: int
     headers: {str: str}
     body: str
+    file: str = ""      // set by http.file: these bytes are sent in place of the body
 }
 
 pub struct Route {
     method: str
     path: str
     handler: fn(Request): Response
+    folder: str = ""    // set by http.static: the folder its files come from
 }
 
 // Responses
@@ -55,6 +59,36 @@ pub fn text(status: int, body: str): Response {
 
 pub fn html(status: int, body: str): Response {
     return Response { status: status, headers: {"Content-Type": "text/html; charset=utf-8"}, body: body }
+}
+
+// A file of the disk, sent as it is: images, fonts, PDFs, anything. The type
+// comes from the extension. 404 if there is no such file.
+pub fn file(path: str): Response {
+    if file_size_raw(path) < 0 {
+        return text(404, "Not Found")
+    }
+    return Response { status: 200, headers: {"Content-Type": content_type(path)}, body: "", file: path }
+}
+
+// The Content-Type of a file, by its extension: "image/png" for "logo.png".
+pub fn content_type(path: str): str {
+    let name = path.replace("\\", "/").split("/")
+    let pieces = name[name.length - 1].split(".")
+    if pieces.length < 2 {
+        return "application/octet-stream"
+    }
+    let types = {"html": "text/html; charset=utf-8", "htm": "text/html; charset=utf-8",
+                 "css": "text/css; charset=utf-8", "js": "text/javascript; charset=utf-8",
+                 "mjs": "text/javascript; charset=utf-8", "json": "application/json",
+                 "map": "application/json", "txt": "text/plain; charset=utf-8", "md": "text/markdown; charset=utf-8",
+                 "xml": "application/xml", "csv": "text/csv; charset=utf-8", "svg": "image/svg+xml",
+                 "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif",
+                 "webp": "image/webp", "avif": "image/avif", "ico": "image/x-icon", "woff": "font/woff",
+                 "woff2": "font/woff2", "ttf": "font/ttf", "otf": "font/otf", "pdf": "application/pdf",
+                 "zip": "application/zip", "mp3": "audio/mpeg", "ogg": "audio/ogg", "wav": "audio/wav",
+                 "mp4": "video/mp4", "webm": "video/webm", "wasm": "application/wasm",
+                 "webmanifest": "application/manifest+json"}
+    return types.get(pieces[pieces.length - 1].lower()) ?? "application/octet-stream"
 }
 
 // body is JSON text, like the result of json.encode
@@ -108,6 +142,43 @@ pub fn delete(path: str, handler: fn(Request): Response): Route {
     return route("DELETE", path, handler)
 }
 
+// The files of a folder, under a path: http.static("/", "public") answers
+// /logo.png with public/logo.png. A path with no file goes on to the other routes.
+pub fn static(path: str, folder: str): Route {
+    var prefix = without_slash(path)
+    if prefix == "/" {
+        prefix = ""
+    }
+    return Route { method: "GET", path: prefix + "/*file", handler: no_page, folder: folder }
+}
+
+// What to answer when no route matches, in place of the plain "Not Found":
+// http.fallback(fn(req) { return http.html(404, "<h1>Não achei</h1>") })
+pub fn fallback(handler: fn(Request): Response): Route {
+    return Route { method: "*", path: "*", handler: handler }
+}
+
+fn no_page(req: Request): Response {
+    return text(404, "Not Found")
+}
+
+// The file of a static route for this path, or none: no "..", no hidden files.
+fn static_file(folder: str, wanted: str): str? {
+    if wanted == "" or wanted.has("\\") {
+        return none
+    }
+    for part in wanted.split("/") {
+        if part == "" or part == ".." or part.starts_with(".") {
+            return none
+        }
+    }
+    let path = without_slash(folder) + "/" + wanted
+    if file_size_raw(path) < 0 {
+        return none
+    }
+    return path
+}
+
 // The server
 
 // Answers requests on this port until the program stops. Each request is shown in the terminal.
@@ -138,6 +209,9 @@ fn answer(client: int, routes: [Route]) {
         }
     }
     write_raw(client, render(response))
+    if response.file != "" and method != "HEAD" and !failed() {
+        send_file_raw(client, response.file)
+    }
     close_raw(client)
     print("{method} {path} {response.status}")
 }
@@ -145,6 +219,19 @@ fn answer(client: int, routes: [Route]) {
 fn dispatch(req: Request, routes: [Route]): Response {
     var path_found = false
     for r in routes {
+        if r.method == "*" {
+            continue   // the fallback, used only when nothing else matches
+        }
+        if r.folder != "" {
+            if req.method == "GET" or req.method == "HEAD" {
+                if let params = match_path(r.path, req.path) {
+                    if let path = static_file(r.folder, params.get("file") ?? "") {
+                        return with_header(file(path), "Cache-Control", "public, max-age=3600")
+                    }
+                }
+            }
+            continue
+        }
         if let params = match_path(r.path, req.path) {
             path_found = true
             if r.method == req.method or (r.method == "GET" and req.method == "HEAD") {
@@ -161,19 +248,43 @@ fn dispatch(req: Request, routes: [Route]): Response {
     if path_found {
         return text(405, "Method Not Allowed")
     }
+    for r in routes {
+        if r.method == "*" {
+            var full = req
+            full.params = {}
+            return r.handler(full)
+        }
+    }
     return text(404, "Not Found")
 }
 
 // "/users/:id" and "/users/7" give {"id": "7"}; none when they don't match.
+// A last part "*name" takes the rest: "/docs/*page" and "/docs/a/b" give {"page": "a/b"}.
 pub fn match_path(pattern: str, path: str): {str: str}? {
     let want = without_slash(pattern.trim()).split("/")
     let got = without_slash(path).split("/")
-    if want.length != got.length {
+    let rest = want[want.length - 1].starts_with("*")
+    if rest and got.length < want.length {
+        return none
+    }
+    if !rest and want.length != got.length {
         return none
     }
     var params: {str: str} = {}
     for i, part in want {
-        if part.starts_with(":") {
+        if rest and i == want.length - 1 {
+            var taken: [str] = []
+            var k = i
+            while k < got.length {
+                taken.add(url_decode(got[k]))
+                k = k + 1
+            }
+            let joined = taken.join("/")
+            if joined == "" {
+                return none
+            }
+            params[part.slice(1, part.length)] = joined
+        } else if part.starts_with(":") {
             params[part.slice(1, part.length)] = url_decode(got[i])
         } else if part != got[i] {
             return none
@@ -234,6 +345,10 @@ fn render(response: Response): str {
     var out = "HTTP/1.1 {response.status} {reason(response.status)}\r\n"
     for name, value in response.headers {
         out = out + name + ": " + value + "\r\n"
+    }
+    if response.file != "" {
+        // the bytes go right after, straight from the file
+        return out + "Content-Length: {file_size_raw(response.file)}\r\nConnection: close\r\n\r\n"
     }
     out = out + "Content-Length: {byte_length(response.body)}\r\nConnection: close\r\n\r\n"
     return out + response.body

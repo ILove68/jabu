@@ -3,6 +3,21 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add things, and code that works keeps working.
 
+## 1.11.0
+
+### Added
+
+- `http.file(path)` sends a file as it is, byte by byte, so images, fonts and PDFs work. The `Content-Type` comes from the extension (`http.content_type`), and a missing file gives 404.
+- `http.static("/", "public")` serves a folder: `/logo.png` answers with `public/logo.png`. It never leaves the folder (`..` doesn't pass), never shows hidden files, and a path with no file goes on to the other routes.
+- Routes can take the rest of the path: `/docs/*page` matches `/docs/guias/api` with `req.params["page"]` as `"guias/api"`.
+- `http.fallback(handler)`: your own page for when no route matches, in place of the plain "Not Found".
+
+### Fixed
+
+- A file whose name has symbols, like `[id].jabu` (a page of jabux), made C names that didn't compile. Those symbols now become `_` in the generated names.
+- In scripts with `&&`, `|` or `;`, each command that starts with `jabu` now runs this same jabu, so they work even when jabu isn't in the PATH. On Windows the whole line goes quoted to `cmd`, which used to drop the quotes of the path.
+- `jabu init` with a template that has a `dev` script tells you to run `jabu dev`.
+
 ## 1.10.0
 
 ### Added

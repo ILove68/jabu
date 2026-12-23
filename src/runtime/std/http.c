@@ -215,6 +215,48 @@ static void jabu_std__http__write_raw(int64_t client, const char *data) {
     }
 }
 
+/* The size of a file, or -1 if it can't be read (or is a folder). */
+static int64_t jabu_std__http__file_size_raw(const char *path) {
+    FILE *file = fopen(path, "rb");
+    if (file == NULL) return -1;
+    if (fseek(file, 0, SEEK_END) != 0) {
+        fclose(file);
+        return -1;
+    }
+    long size = ftell(file);
+    /* a folder opens on some systems, but can't be read */
+    char probe;
+    fseek(file, 0, SEEK_SET);
+    if (size > 0 && fread(&probe, 1, 1, file) != 1) size = -1;
+    fclose(file);
+    return size < 0 ? -1 : (int64_t)size;
+}
+
+/* Sends the bytes of a file as they are: images and anything else a str can't hold. */
+static void jabu_std__http__send_file_raw(int64_t client, const char *path) {
+    jabu_std_ok();
+    FILE *file = fopen(path, "rb");
+    if (file == NULL) {
+        jabu_std_fail("could not open the file");
+        return;
+    }
+    char buffer[65536];
+    size_t got;
+    while ((got = fread(buffer, 1, sizeof(buffer), file)) > 0) {
+        size_t sent = 0;
+        while (sent < got) {
+            int wrote = jabu_send((JabuSocket)client, buffer + sent, (int)(got - sent), JABU_SEND_FLAGS);
+            if (wrote <= 0) {
+                fclose(file);
+                jabu_std_fail("the connection was closed");
+                return;
+            }
+            sent += (size_t)wrote;
+        }
+    }
+    fclose(file);
+}
+
 static void jabu_std__http__close_raw(int64_t client) {
     jabu_closesocket((JabuSocket)client);
 }
