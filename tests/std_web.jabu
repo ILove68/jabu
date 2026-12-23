@@ -1,0 +1,91 @@
+import jabu/http
+import jabu/web
+import jabu/web: Html
+import "modules/web/card": Card
+import "modules/web/card" as ui
+import "modules/web/" as web_
+
+struct Item { nome: str, preco: int }
+
+fn show(what: str, html: Html) {
+    print("{what}: {html.code}")
+}
+
+fn Lista(itens: [str]) {
+    return <ul>
+        {for i, item in itens}
+            <li>{i}: {item}</li>
+        {/for}
+    </ul>
+}
+
+fn nivel(n: int): Html {
+    return <b>{if n > 9}alto{else if n > 5}médio{else}baixo{/if}</b>
+}
+
+fn talvez(ok: bool): str ! str {
+    if ok { return "deu" }
+    return error("falhou <")
+}
+
+fn tenta(ok: bool): Html ! str {
+    return <i>{talvez(ok)?}</i>
+}
+
+fn home(req: http.Request): http.Response {
+    let nome = (web.form(req).get("nome") ?? "").trim()
+    return <html><body>Olá, {nome}</body></html>
+}
+
+fn request(body: str, cookies: str): http.Request {
+    return http.Request { method: "POST", path: "/", query: {}, params: {}, headers: {"cookie": cookies}, body: body }
+}
+
+fn main() {
+    let mau = "<script>alert('x')</script> & \"y\""
+    show("text", <p>{mau}</p>)
+    show("attribute", <a title={mau} class="a {mau} b">x</a>)
+    show("urls", <><a href={"javascript:alert(1)"}>1</a><a href="java{"script:x"}">2</a><a href="/u/{7}?a=1&b=2:3">3</a></>)
+    show("bools", <input disabled={true} checked={false} required aria-hidden={false} value={3 + 4}>)
+    show("quotes", <div x-data='{ "a": 1 }' onclick="f({ a: 1 })">\o/ "ok" &#123;</div>)
+    show("script", <script>if (a < b) { c("}") }</script>)
+    show("raw", <p>{web.raw("<b>oi</b>")}{web.escape("<")}</p>)
+    show("void", <p>a<br>b<br/><i/>c</p>)
+    show("comment", <p>a<!-- nada {x} --></p>)
+    show("pre", <pre>a
+    b</pre>)
+
+    show("list", Lista(["a", "<b>"]))
+    show("list of html", <p>{[<b>1</b>, <i>2</i>]}</p>)
+    show("levels", <>{nivel(10)}{nivel(6)}{nivel(1)}</>)
+    show("range", <p>{for i in 1 to 4}{for j in 1 to i}{j}{/for};{/for}</p>)
+
+    show("card", <Card ativo titulo="Oi {1 + 1}">x <b>y</b></Card>)
+    show("card with note", <ui.Card titulo={mau} ativo={false} nota="n"></ui.Card>)
+    show("folder", <web_.Aviso>oi</web_.Aviso>)
+    let itens = [Item { nome: "Café", preco: 5 }, Item { nome: "Pão", preco: 2 }]
+    show("components in a loop", <main>
+        {for item in itens}
+            <Card titulo={item.nome} ativo={item.preco > 3}>
+                {if item.preco > 3}<b>caro</b>{else}barato{/if}
+            </Card>
+        {/for}
+    </main>)
+
+    show("fails", tenta(true) catch <b>não</b>)
+    show("fails", tenta(false) catch <b>não</b>)
+    let menor = 1 < 2
+    print(menor)
+
+    print(home(request("nome=+Ana+%26+Bia", "")).body)
+    let achou = web.page(404, <h1>Não achei</h1>)
+    print("{achou.status} {achou.headers["Content-Type"]} {achou.body}")
+    let handler: fn(http.Request): http.Response = fn(req) { return <p>{req.method}</p> }
+    print(handler(request("", "")).body)
+
+    let req = request("nome=Ana+Maria&email=a%40b.com&ok", "a=1; nome=Jo%C3%A3o")
+    print(web.form(req))
+    print("{web.cookie(req, "nome") ?? "-"} {web.cookie(req, "b") ?? "-"}")
+    print(web.with_cookie(http.text(200, "ok"), "nome", "a b").headers["Set-Cookie"])
+    print(web.url("java\nscript:x") + web.url(" /a?x=1:2") + web.url("HTTPS://a.b"))
+}

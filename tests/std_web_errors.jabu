@@ -1,0 +1,18 @@
+import jabu/web
+
+fn Card(titulo: str, children: web.Html) {
+    return <b>{titulo}{children}</b>
+}
+
+fn Selo(texto: str) {
+    return <i>{texto}</i>
+}
+
+fn main() {
+    let a = <Card>x</Card>
+    let b = <Card titulo="a" cor="b">x</Card>
+    let c = <Selo texto="a">x</Selo>
+    let d = <Nada />
+    let e = <Selo texto="a" texto="b" />
+    let f = <ui.Card />
+}

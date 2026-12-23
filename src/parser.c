@@ -15,10 +15,17 @@ typedef struct {
     FnDecl *anon;       /* the fn(...) { } written inside expressions; they join the file's functions at the end */
     int anon_count;
     int anon_capacity;
+    int web;            /* the file imports jabu/web, so it can have HTML */
+    int gave_up;        /* the HTML is broken: what comes after it would only give false errors */
+    int html_count;
+    int keep_space;     /* inside <pre> or <textarea> */
+    int can_hoist;      /* statements can go before the one being read: {if} and {for} in HTML need that */
+    Block before;       /* those statements */
+    int before_capacity;
 } Parser;
 
 static void error_at(Parser *parser, Token token, const char *message) {
-    if (parser->panic) return;
+    if (parser->panic || parser->gave_up) return;
     parser->panic = 1;
     parser->had_error = 1;
 
@@ -133,6 +140,7 @@ static Expr *parse_inner(Parser *parser, Token literal, const char *start, const
     inner.arena = parser->arena;
     inner.path = parser->path;
     inner.in_text = 1;
+    inner.web = parser->web;
     lexer_init(&inner.lexer, copy);
     inner.lexer.line = literal.line;
     advance(&inner);
@@ -300,6 +308,696 @@ static Expr *parse_struct_literal(Parser *parser) {
 
 static Expr *parse_anon_fn(Parser *parser);
 
+/* HTML in the code, with jabu/web: <p class="x">Oi, {nome}</p>
+ *
+ * It becomes normal code, so the rest of the compiler almost doesn't know about it:
+ *
+ *   <p>Oi, {nome}</p>            web.raw("<p>Oi, {nome escaped}</p>")
+ *   <Card titulo="a">x</Card>    Card(titulo, children), put in order by module.c
+ *   {if ...} and {for ...}       statements before this one, that add the pieces to a list:
+ *                                var __html1: [str] = []   for x in l { __html1.add("...") }
+ *
+ * The lexer's position is where the HTML is being read. Code inside {} is read as usual. */
+
+typedef struct {
+    Expr *expr;   /* a piece of text... */
+    Stmt *stmt;   /* ...or a statement that adds its own */
+} HtmlPart;
+
+typedef struct {
+    HtmlPart *parts;
+    int count;
+    int capacity;
+    char *text;       /* the fixed HTML being joined, written as the inside of a Jabu string */
+    int text_length;
+    int text_capacity;
+    int has_stmt;
+    int has_content;  /* something other than spaces */
+    Token list;       /* the name of the list, for when there are statements */
+} Html;
+
+static int token_text(Token token, const char *text) {
+    return token.length == (int)strlen(text) && memcmp(token.start, text, (size_t)token.length) == 0;
+}
+
+/* '<' never starts a value in Jabu, so there it can only be HTML. */
+static int starts_html(Parser *parser) {
+    if (!check(parser, TOKEN_LESS)) return 0;
+    char next = parser->current.start[1];
+    return isalpha((unsigned char)next) || next == '>' || next == '!';
+}
+
+static void html_error(Parser *parser, int line, const char *format, Token name) {
+    if (!parser->panic && !parser->gave_up) {
+        char message[300];
+        snprintf(message, sizeof(message), format, name.length > 60 ? 60 : name.length, name.start);
+        fprintf(stderr, "%s:%d: error: %s\n", parser->path, line, message);
+    }
+    parser->had_error = 1;
+    parser->panic = 1;
+    parser->gave_up = 1;
+    parser->lexer.current = "";
+}
+
+static char html_next(Parser *parser) {
+    char c = *parser->lexer.current;
+    if (c == '\0') return c;
+    if (c == '\n') parser->lexer.line++;
+    parser->lexer.current++;
+    return c;
+}
+
+static int html_at(Parser *parser, const char *text) {
+    return strncmp(parser->lexer.current, text, strlen(text)) == 0;
+}
+
+static void html_space(Parser *parser) {
+    while (*parser->lexer.current != '\0' && isspace((unsigned char)*parser->lexer.current)) html_next(parser);
+}
+
+static Html html_start(Parser *parser) {
+    Html html;
+    memset(&html, 0, sizeof(html));
+    char *name = arena_alloc(parser->arena, 32);
+    snprintf(name, 32, "__html%d", ++parser->html_count);
+    Token token = { TOKEN_IDENT, name, (int)strlen(name), parser->lexer.line };
+    html.list = token;
+    return html;
+}
+
+static void html_byte(Parser *parser, Html *html, char c) {
+    html->text = grow(parser, html->text, html->text_length, &html->text_capacity, 1);
+    html->text[html->text_length++] = c;
+}
+
+static void html_char(Parser *parser, Html *html, char c) {
+    if (c == '\\' || c == '"' || c == '{' || c == '}') html_byte(parser, html, '\\');
+    html_byte(parser, html, c);
+}
+
+static void html_write(Parser *parser, Html *html, const char *text, int length) {
+    for (int i = 0; i < length; i++) html_char(parser, html, text[i]);
+}
+
+static Expr *html_string(Parser *parser, const char *text, int length) {
+    Token token = { TOKEN_STRING, text, length, parser->lexer.line };
+    Expr *expr = new_expr(parser, EXPR_STRING, token);
+    expr->is_piece = 1;
+    return expr;
+}
+
+static void html_part(Parser *parser, Html *html, Expr *expr, Stmt *stmt) {
+    if (html->text_length > 0) {
+        Expr *text = html_string(parser, html->text, html->text_length);
+        html->text = NULL;
+        html->text_length = html->text_capacity = 0;
+        html_part(parser, html, text, NULL);
+    }
+    if (expr == NULL && stmt == NULL) return;
+    html->parts = grow(parser, html->parts, html->count, &html->capacity, sizeof(HtmlPart));
+    html->parts[html->count].expr = expr;
+    html->parts[html->count++].stmt = stmt;
+    if (stmt != NULL) html->has_stmt = 1;
+}
+
+static Token html_token(Parser *parser, const char *text) {
+    Token token = { TOKEN_IDENT, text, (int)strlen(text), parser->lexer.line };
+    return token;
+}
+
+static Expr *html_call(Parser *parser, Expr *function, Expr *arg) {
+    Expr *call = new_expr(parser, EXPR_CALL, html_token(parser, "("));
+    call->left = function;
+    call->args = arena_alloc(parser->arena, sizeof(Expr *));
+    call->args[0] = arg;
+    call->arg_count = 1;
+    return call;
+}
+
+/* __html1.add(...) and __html1.join(...) */
+static Expr *html_list_call(Parser *parser, Token list, const char *method, Expr *arg) {
+    Expr *field = new_expr(parser, EXPR_FIELD, html_token(parser, method));
+    field->left = new_expr(parser, EXPR_NAME, list);
+    return html_call(parser, field, arg);
+}
+
+/* The pieces from "from" up to the next statement, as one text. */
+static Expr *html_text(Parser *parser, const Html *html, int from, int *next) {
+    int end = from;
+    while (end < html->count && html->parts[end].expr != NULL) end++;
+    *next = end;
+    if (end == from) return html_string(parser, "", 0);
+    Expr *text = new_expr(parser, EXPR_INTERP, html->parts[from].expr->token);
+    int capacity = 0;
+    for (int i = from; i < end; i++) add_part(parser, text, &capacity, html->parts[i].expr);
+    return text;
+}
+
+/* The pieces as statements that add to the list. */
+static Block html_statements(Parser *parser, Html *html, Token list) {
+    html_part(parser, html, NULL, NULL);
+    Block block = { NULL, 0 };
+    int capacity = 0;
+    for (int i = 0; i < html->count;) {
+        Stmt *stmt = html->parts[i].stmt;
+        if (stmt == NULL) {
+            int line = html->parts[i].expr->token.line;
+            Expr *text = html_text(parser, html, i, &i);
+            stmt = new_stmt(parser, STMT_EXPR);
+            stmt->line = line;
+            stmt->value = html_list_call(parser, list, "add", text);
+        } else {
+            i++;
+        }
+        block.items = grow(parser, block.items, block.count, &capacity, sizeof(Stmt *));
+        block.items[block.count++] = stmt;
+    }
+    return block;
+}
+
+static void html_before(Parser *parser, Stmt *stmt) {
+    parser->before.items = grow(parser, parser->before.items, parser->before.count, &parser->before_capacity, sizeof(Stmt *));
+    parser->before.items[parser->before.count++] = stmt;
+}
+
+/* All the pieces as one web.Html value. */
+static Expr *html_finish(Parser *parser, Html *html, int line) {
+    html_part(parser, html, NULL, NULL);
+    Expr *text;
+    if (!html->has_stmt) {
+        int end;
+        text = html_text(parser, html, 0, &end);
+    } else {
+        if (!parser->can_hoist) {
+            html_error(parser, line, "HTML with {if} or {for} can't be used here: put it in a variable first%.*s", html_token(parser, ""));
+        }
+        Stmt *start = new_stmt(parser, STMT_LET);
+        start->line = line;
+        start->is_var = 1;
+        start->name = html->list;
+        start->type = html_token(parser, "[str]");
+        start->has_type = 1;
+        start->value = new_expr(parser, EXPR_LIST, html->list);
+        html_before(parser, start);
+        Block block = html_statements(parser, html, html->list);
+        for (int i = 0; i < block.count; i++) html_before(parser, block.items[i]);
+        text = html_list_call(parser, html->list, "join", html_string(parser, "", 0));
+    }
+    return html_call(parser, new_expr(parser, EXPR_NAME, html_token(parser, "std.web.raw")), text);
+}
+
+/* Statements that something inside this HTML needs before it go in the HTML itself, at that point:
+   they may use the variables of a {for} around them. */
+typedef struct {
+    Block before;
+    int capacity;
+    int can_hoist;
+} HtmlHoist;
+
+static HtmlHoist html_hoist(Parser *parser) {
+    HtmlHoist saved = { parser->before, parser->before_capacity, parser->can_hoist };
+    parser->before.items = NULL;
+    parser->before.count = 0;
+    parser->before_capacity = 0;
+    parser->can_hoist = 1;
+    return saved;
+}
+
+static void html_hoist_end(Parser *parser, HtmlHoist saved, Html *html) {
+    Block block = parser->before;
+    parser->before = saved.before;
+    parser->before_capacity = saved.capacity;
+    parser->can_hoist = saved.can_hoist;
+    for (int i = 0; i < block.count; i++) html_part(parser, html, NULL, block.items[i]);
+}
+
+/* The '}' that ends code. The lexer stops right after it, where the HTML goes on. */
+static void html_code_end(Parser *parser) {
+    if (check(parser, TOKEN_RBRACE)) return;
+    error_at(parser, parser->current, "expected '}' after the value in the HTML");
+    parser->gave_up = 1;
+    parser->lexer.current = "";
+}
+
+/* The value of {value}, with the lexer after the '{'. */
+static Expr *html_code(Parser *parser, Html *html) {
+    int line = parser->lexer.line;
+    advance(parser);
+    if (check(parser, TOKEN_RBRACE)) {
+        html_error(parser, line, "empty '{}' in the HTML (for the character, write &#123;)%.*s", html_token(parser, ""));
+        return html_string(parser, "", 0);
+    }
+    HtmlHoist saved = html_hoist(parser);
+    Expr *value = parse_expr(parser);
+    html_hoist_end(parser, saved, html);
+    html_code_end(parser);
+    return value;
+}
+
+static Expr *html_value(Parser *parser, Expr *value, HtmlPlace place, Token name) {
+    Token at = value->token;
+    Expr *expr = new_expr(parser, EXPR_HTML, at);
+    expr->left = value;
+    expr->html = place;
+    expr->name = name;
+    return expr;
+}
+
+static int one_of(Token name, const char *const *list) {
+    for (int i = 0; list[i] != NULL; i++) {
+        if (token_text(name, list[i])) return 1;
+    }
+    return 0;
+}
+
+static int html_is_url(Token name) {
+    static const char *const urls[] = { "href", "src", "action", "formaction", "poster", "data", "xlink:href", "hx-get", "hx-post",
+                                        "hx-put", "hx-patch", "hx-delete", NULL };
+    return one_of(name, urls);
+}
+
+static int html_is_void(Token name) {
+    static const char *const names[] = { "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source",
+                                         "track", "wbr", NULL };
+    return one_of(name, names);
+}
+
+static int html_name_char(char c) {
+    return c != '\0' && !isspace((unsigned char)c) && strchr("<>/={}\"'", c) == NULL;
+}
+
+static Token html_name(Parser *parser) {
+    Token name = { TOKEN_IDENT, parser->lexer.current, 0, parser->lexer.line };
+    while (html_name_char(*parser->lexer.current)) html_next(parser);
+    name.length = (int)(parser->lexer.current - name.start);
+    return name;
+}
+
+/* The word after a '{' ("if", "for", "else", "/if", "/for"), or an empty one when it is a value. */
+static Token html_keyword(Parser *parser) {
+    static const char *const words[] = { "if", "for", "else", "/if", "/for", NULL };
+    const char *p = parser->lexer.current;
+    Token word = { TOKEN_IDENT, p, 0, parser->lexer.line };
+    if (*p != '{') return word;
+    p++;
+    while (*p == ' ') p++;
+    word.start = p;
+    if (*p == '/') p++;
+    while (isalnum((unsigned char)*p) || *p == '_') p++;
+    word.length = (int)(p - word.start);
+    if (!one_of(word, words)) word.length = 0;
+    return word;
+}
+
+static void html_nodes(Parser *parser, Html *html);
+
+/* The HTML inside {if} or {for}, as the body of the statement. */
+static Block html_body(Parser *parser, Token list) {
+    Html html = html_start(parser);
+    html.list = list;
+    html_nodes(parser, &html);
+    return html_statements(parser, &html, list);
+}
+
+/* {/if} or {/for} */
+static void html_block_end(Parser *parser, Token word, const char *wanted, int line) {
+    if (!token_text(word, wanted)) {
+        html_error(parser, line, "this {%.*s} is never closed, or something inside it isn't", html_token(parser, wanted + 1));
+        return;
+    }
+    parser->lexer.current = word.start + word.length;
+    advance(parser);
+    html_code_end(parser);
+}
+
+/* {if cond} ... {else if cond} ... {else} ... {/if}, with the lexer after the "if". */
+static Stmt *html_if(Parser *parser, Html *html, Token list, int line) {
+    Stmt *stmt = new_stmt(parser, STMT_IF);
+    stmt->line = parser->lexer.line;
+    advance(parser);
+    if (match(parser, TOKEN_LET)) {
+        expect(parser, TOKEN_IDENT, "expected a name after 'if let'");
+        stmt->name = parser->previous;
+        stmt->is_let = 1;
+        expect(parser, TOKEN_EQUAL, "expected '=' after the name");
+    }
+    HtmlHoist saved = html_hoist(parser);
+    if (html == NULL) parser->can_hoist = 0;   /* {else if}: only runs when the first is false */
+    stmt->value = parse_expr(parser);
+    if (html != NULL) {
+        html_hoist_end(parser, saved, html);
+    } else {
+        parser->before = saved.before;
+        parser->before_capacity = saved.capacity;
+        parser->can_hoist = saved.can_hoist;
+    }
+    html_code_end(parser);
+    stmt->body = html_body(parser, list);
+
+    Token word = html_keyword(parser);
+    if (!token_text(word, "else")) {
+        html_block_end(parser, word, "/if", line);
+        return stmt;
+    }
+    stmt->has_else = 1;
+    parser->lexer.current = word.start + word.length;
+    html_space(parser);
+    if (html_at(parser, "if") && !html_name_char(parser->lexer.current[2])) {
+        parser->lexer.current += 2;
+        stmt->else_body.items = arena_alloc(parser->arena, sizeof(Stmt *));
+        stmt->else_body.items[0] = html_if(parser, NULL, list, line);
+        stmt->else_body.count = 1;
+        return stmt;
+    }
+    advance(parser);
+    html_code_end(parser);
+    stmt->else_body = html_body(parser, list);
+    html_block_end(parser, html_keyword(parser), "/if", line);
+    return stmt;
+}
+
+/* {for item in items} ... {/for}, with the lexer after the "for". */
+static Stmt *html_for(Parser *parser, Html *html, Token list, int line) {
+    Stmt *stmt = new_stmt(parser, STMT_FOR);
+    stmt->line = line;
+    advance(parser);
+    expect(parser, TOKEN_IDENT, "expected a name after 'for'");
+    stmt->name = parser->previous;
+    if (match(parser, TOKEN_COMMA)) {
+        expect(parser, TOKEN_IDENT, "expected a second name after ','");
+        stmt->second = parser->previous;
+        stmt->has_second = 1;
+    }
+    expect(parser, TOKEN_IN, "expected 'in'");
+    HtmlHoist saved = html_hoist(parser);
+    stmt->from = parse_expr(parser);
+    if (match(parser, TOKEN_TO)) stmt->to = parse_expr(parser);
+    html_hoist_end(parser, saved, html);
+    html_code_end(parser);
+    stmt->body = html_body(parser, list);
+    html_block_end(parser, html_keyword(parser), "/for", line);
+    return stmt;
+}
+
+/* The text of "...", where {value} works, or '...', where it doesn't: for JSON and JavaScript.
+   Gives the pieces, not escaped. */
+static Html html_quoted(Parser *parser, Token name, int literal, Html *outer) {
+    Html text = html_start(parser);
+    int line = parser->lexer.line;
+    char quote = html_next(parser);
+    while (*parser->lexer.current != quote) {
+        if (*parser->lexer.current == '\0') {
+            html_error(parser, line, "the value of '%.*s' is missing its closing quote", name);
+            break;
+        }
+        if (*parser->lexer.current == '{' && quote == '"' && !literal) {
+            html_next(parser);
+            Expr *value = html_code(parser, outer);
+            html_part(parser, &text, value, NULL);
+            continue;
+        }
+        html_char(parser, &text, html_next(parser));
+    }
+    html_next(parser);
+    html_part(parser, &text, NULL, NULL);
+    return text;
+}
+
+static int html_only_text(const Html *text) {
+    return text->count == 0 || (text->count == 1 && text->parts[0].expr->kind == EXPR_STRING && text->parts[0].expr->is_piece);
+}
+
+/* One attribute of a normal element, written in html. */
+static void html_attribute(Parser *parser, Html *html, Token name) {
+    int is_event = name.length > 2 && name.start[0] == 'o' && name.start[1] == 'n';
+    if (*parser->lexer.current != '=') {
+        html_char(parser, html, ' ');
+        html_write(parser, html, name.start, name.length);
+        return;
+    }
+    html_next(parser);
+    html_space(parser);
+    char c = *parser->lexer.current;
+
+    if (c == '{') {
+        if (is_event) {
+            html_error(parser, name.line, "'%.*s' is JavaScript, and a {value} in it isn't safe: put the value in a data- attribute and read it with this.dataset", name);
+            return;
+        }
+        html_next(parser);
+        Expr *value = html_code(parser, html);
+        html_part(parser, html, html_value(parser, value, html_is_url(name) ? HTML_URL : HTML_ATTRIBUTE, name), NULL);
+        return;
+    }
+    if (c != '"' && c != '\'') {
+        html_error(parser, name.line, "the value of '%.*s' needs quotes or {}", name);
+        return;
+    }
+
+    Html text = html_quoted(parser, name, is_event, html);
+    if (html_is_url(name) && !html_only_text(&text)) {
+        /* href="{base}/users": the whole address is checked */
+        int end;
+        html_part(parser, html, html_value(parser, html_text(parser, &text, 0, &end), HTML_URL, name), NULL);
+        return;
+    }
+    html_char(parser, html, ' ');
+    html_write(parser, html, name.start, name.length);
+    html_char(parser, html, '=');
+    html_char(parser, html, c);
+    for (int i = 0; i < text.count; i++) {
+        Expr *piece = text.parts[i].expr;
+        if (piece->kind == EXPR_STRING && piece->is_piece) {
+            for (int b = 0; b < piece->token.length; b++) html_byte(parser, html, piece->token.start[b]);   /* already written for a string */
+        } else {
+            html_part(parser, html, html_value(parser, piece, HTML_INSIDE, name), NULL);
+        }
+    }
+    html_char(parser, html, c);
+}
+
+/* The end of an opening tag: 1 for ">", 2 for "/>", 0 when there is an attribute first. */
+static int html_tag_end(Parser *parser, Token tag) {
+    html_space(parser);
+    if (html_at(parser, "/>")) {
+        parser->lexer.current += 2;
+        return 2;
+    }
+    if (*parser->lexer.current == '>') {
+        parser->lexer.current++;
+        return 1;
+    }
+    if (!html_name_char(*parser->lexer.current)) {
+        html_error(parser, tag.line, "the tag <%.*s is not finished: expected an attribute or '>'", tag);
+        return 2;
+    }
+    return 0;
+}
+
+static void html_close(Parser *parser, Token tag) {
+    int line = parser->lexer.line;
+    if (html_at(parser, "</")) {
+        parser->lexer.current += 2;
+        Token name = html_name(parser);
+        html_space(parser);
+        if (name.length == tag.length && memcmp(name.start, tag.start, (size_t)tag.length) == 0 && *parser->lexer.current == '>') {
+            parser->lexer.current++;
+            return;
+        }
+        char format[200];
+        snprintf(format, sizeof(format), "expected </%%.*s> to close the tag of line %d", tag.line);
+        html_error(parser, line, format, tag);
+        return;
+    }
+    html_error(parser, tag.line, "the tag <%.*s> is never closed, or a {if} or {for} inside it isn't", tag);
+}
+
+/* <Card titulo="a">...</Card> calls Card. module.c puts the props in the order of its parameters. */
+static void html_component(Parser *parser, Html *html, Token tag) {
+    Expr *call = new_expr(parser, EXPR_CALL, tag);
+    const char *dot = memchr(tag.start, '.', (size_t)tag.length);
+    Token name = tag;
+    if (dot != NULL) {
+        name.start = dot + 1;
+        name.length = (int)(tag.start + tag.length - name.start);
+    }
+    call->left = new_expr(parser, dot != NULL ? EXPR_FIELD : EXPR_NAME, name);
+    if (dot != NULL) {
+        Token module = tag;
+        module.length = (int)(dot - tag.start);
+        call->left->left = new_expr(parser, EXPR_NAME, module);
+    }
+
+    int name_capacity = 0;
+    int capacity = 0;
+    call->names = grow(parser, NULL, 0, &name_capacity, sizeof(Token));
+    int end;
+    while ((end = html_tag_end(parser, tag)) == 0) {
+        Token prop = html_name(parser);
+        Expr *value;
+        if (*parser->lexer.current != '=') {
+            Token yes = { TOKEN_TRUE, "true", 4, prop.line };
+            value = new_expr(parser, EXPR_BOOL, yes);
+        } else {
+            html_next(parser);
+            html_space(parser);
+            char c = *parser->lexer.current;
+            if (c == '{') {
+                html_next(parser);
+                value = html_code(parser, html);
+            } else if (c == '"' || c == '\'') {
+                Html text = html_quoted(parser, prop, 0, html);
+                int last;
+                value = html_text(parser, &text, 0, &last);
+            } else {
+                html_error(parser, prop.line, "the value of '%.*s' needs quotes or {}", prop);
+                return;
+            }
+        }
+        call->names = grow(parser, call->names, call->arg_count, &name_capacity, sizeof(Token));
+        call->names[call->arg_count] = prop;
+        call->args = grow(parser, call->args, call->arg_count, &capacity, sizeof(Expr *));
+        call->args[call->arg_count++] = value;
+    }
+
+    if (end == 1) {
+        HtmlHoist saved = html_hoist(parser);
+        Html inside = html_start(parser);
+        html_nodes(parser, &inside);
+        html_close(parser, tag);
+        Expr *children = inside.has_content ? html_finish(parser, &inside, tag.line) : NULL;
+        html_hoist_end(parser, saved, html);
+        if (children != NULL) {
+            call->names = grow(parser, call->names, call->arg_count, &name_capacity, sizeof(Token));
+            call->names[call->arg_count] = html_token(parser, "children");
+            call->names[call->arg_count].line = tag.line;
+            call->args = grow(parser, call->args, call->arg_count, &capacity, sizeof(Expr *));
+            call->args[call->arg_count++] = children;
+        }
+    }
+    html_part(parser, html, html_value(parser, call, HTML_CONTENT, tag), NULL);
+}
+
+/* <p>...</p>, <Card />, <>...</>, <!doctype html> or a comment, with the lexer at the '<'. */
+static void html_element(Parser *parser, Html *html) {
+    int line = parser->lexer.line;
+    if (html_at(parser, "<!--")) {
+        const char *end = strstr(parser->lexer.current, "-->");
+        if (end == NULL) {
+            html_error(parser, line, "this HTML comment is missing its -->%.*s", html_token(parser, ""));
+            return;
+        }
+        while (parser->lexer.current < end + 3) html_next(parser);
+        return;
+    }
+    html->has_content = 1;
+    if (html_at(parser, "<!")) {
+        while (*parser->lexer.current != '\0' && *parser->lexer.current != '>') html_char(parser, html, html_next(parser));
+        html_char(parser, html, '>');
+        html_next(parser);
+        return;
+    }
+
+    html_next(parser);
+    Token tag = html_name(parser);
+    if (tag.length == 0) {
+        if (*parser->lexer.current != '>') {
+            html_error(parser, line, "expected the name of a tag after '<' (for the character, write &lt;)%.*s", tag);
+            return;
+        }
+        html_next(parser);
+        html_nodes(parser, html);
+        html_close(parser, tag);
+        return;
+    }
+    if (isupper((unsigned char)tag.start[0]) || memchr(tag.start, '.', (size_t)tag.length) != NULL) {
+        html_component(parser, html, tag);
+        return;
+    }
+
+    html_char(parser, html, '<');
+    html_write(parser, html, tag.start, tag.length);
+    int end;
+    while ((end = html_tag_end(parser, tag)) == 0) html_attribute(parser, html, html_name(parser));
+    html_char(parser, html, '>');
+    if (html_is_void(tag)) return;
+
+    if (end == 1) {
+        if (token_text(tag, "script") || token_text(tag, "style")) {
+            /* JavaScript and CSS are full of { and <: they are copied as they are */
+            char close[16];
+            snprintf(close, sizeof(close), "</%.*s", tag.length, tag.start);
+            while (*parser->lexer.current != '\0' && !html_at(parser, close)) html_char(parser, html, html_next(parser));
+        } else {
+            int keep = token_text(tag, "pre") || token_text(tag, "textarea");
+            parser->keep_space += keep;
+            html_nodes(parser, html);
+            parser->keep_space -= keep;
+        }
+        html_close(parser, tag);
+    }
+    html_write(parser, html, "</", 2);
+    html_write(parser, html, tag.start, tag.length);
+    html_char(parser, html, '>');
+}
+
+/* Text, elements and {values}, until a closing tag, {else}, {/if}, {/for} or the end of the file. */
+static void html_nodes(Parser *parser, Html *html) {
+    for (;;) {
+        char c = *parser->lexer.current;
+        if (c == '\0' || html_at(parser, "</")) return;
+        if (c == '<') {
+            html_element(parser, html);
+        } else if (c == '{') {
+            Token word = html_keyword(parser);
+            int line = parser->lexer.line;
+            if (word.length > 0 && !token_text(word, "if") && !token_text(word, "for")) return;
+            html->has_content = 1;
+            if (word.length > 0) {
+                parser->lexer.current = word.start + word.length;
+                Stmt *stmt = word.length == 2 ? html_if(parser, html, html->list, line) : html_for(parser, html, html->list, line);
+                html_part(parser, html, NULL, stmt);
+            } else {
+                html_next(parser);
+                Token none = html_token(parser, "");
+                Expr *value = html_code(parser, html);
+                html_part(parser, html, html_value(parser, value, HTML_CONTENT, none), NULL);
+            }
+        } else if (isspace((unsigned char)c) && !parser->keep_space) {
+            /* the indentation of the code doesn't go to the page */
+            const char *start = parser->lexer.current;
+            int line = parser->lexer.line;
+            html_space(parser);
+            if (parser->lexer.line > line) html_char(parser, html, '\n');
+            else html_write(parser, html, start, (int)(parser->lexer.current - start));
+        } else {
+            if (!isspace((unsigned char)c)) html->has_content = 1;
+            html_char(parser, html, html_next(parser));
+        }
+    }
+}
+
+static Expr *parse_html(Parser *parser) {
+    int line = parser->current.line;
+    parser->lexer.current = parser->current.start;
+    parser->lexer.line = line;
+    if (!parser->web) {
+        html_error(parser, line, "HTML in the code needs 'import jabu/web' at the top of the file%.*s", html_token(parser, ""));
+    }
+    int keep_space = parser->keep_space;
+    parser->keep_space = 0;
+    Html html = html_start(parser);
+    if (!parser->gave_up) html_element(parser, &html);
+    parser->keep_space = keep_space;
+    Expr *value = html_finish(parser, &html, line);
+
+    /* back to code: the last '>' is the previous token */
+    Token end = { TOKEN_GREATER, parser->lexer.current, 0, parser->lexer.line };
+    parser->current = end;
+    advance(parser);
+    return value;
+}
+
 static Expr *parse_primary(Parser *parser) {
     if (match(parser, TOKEN_INT)) return new_expr(parser, EXPR_INT, parser->previous);
     if (match(parser, TOKEN_STRING)) return parse_string(parser);
@@ -349,6 +1047,8 @@ static Expr *parse_primary(Parser *parser) {
         expect(parser, TOKEN_RBRACKET, "expected ']' after the list items");
         return list;
     }
+
+    if (starts_html(parser)) return parse_html(parser);
 
     error_at(parser, parser->current, "expected a value");
     advance(parser);
@@ -421,6 +1121,15 @@ static Expr *binary(Parser *parser, Expr *left, Expr *(*next)(Parser *)) {
     return expr;
 }
 
+/* The right side of and, or, ?? and catch only runs sometimes, so nothing of it can go before the statement. */
+static Expr *binary_lazy(Parser *parser, Expr *left, Expr *(*next)(Parser *)) {
+    int can_hoist = parser->can_hoist;
+    parser->can_hoist = 0;
+    Expr *expr = binary(parser, left, next);
+    parser->can_hoist = can_hoist;
+    return expr;
+}
+
 static Expr *parse_factor(Parser *parser) {
     Expr *expr = parse_unary(parser);
     while (match(parser, TOKEN_STAR) || match(parser, TOKEN_SLASH) || match(parser, TOKEN_PERCENT)) {
@@ -459,7 +1168,7 @@ static Block parse_block(Parser *parser);
 static Expr *parse_and(Parser *parser) {
     Expr *expr = parse_equality(parser);
     while (match(parser, TOKEN_AND)) {
-        expr = binary(parser, expr, parse_equality);
+        expr = binary_lazy(parser, expr, parse_equality);
     }
     return expr;
 }
@@ -467,7 +1176,7 @@ static Expr *parse_and(Parser *parser) {
 static Expr *parse_or(Parser *parser) {
     Expr *expr = parse_and(parser);
     while (match(parser, TOKEN_OR)) {
-        expr = binary(parser, expr, parse_and);
+        expr = binary_lazy(parser, expr, parse_and);
     }
     return expr;
 }
@@ -476,7 +1185,7 @@ static Expr *parse_or(Parser *parser) {
 static Expr *parse_default(Parser *parser) {
     Expr *expr = parse_or(parser);
     while (match(parser, TOKEN_QUESTION_QUESTION)) {
-        expr = binary(parser, expr, parse_or);
+        expr = binary_lazy(parser, expr, parse_or);
     }
     return expr;
 }
@@ -502,7 +1211,10 @@ static Expr *parse_expr(Parser *parser) {
         caught->block = arena_alloc(parser->arena, sizeof(Block));
         *caught->block = parse_block(parser);
     } else {
+        int can_hoist = parser->can_hoist;
+        parser->can_hoist = 0;
         caught->right = parse_default(parser);
+        parser->can_hoist = can_hoist;
     }
     return caught;
 }
@@ -581,11 +1293,22 @@ static Token parse_base_type(Parser *parser) {
 static Block parse_block(Parser *parser) {
     Block block = { NULL, 0 };
     int capacity = 0;
+    Block outer = parser->before;
+    int outer_capacity = parser->before_capacity;
+    int can_hoist = parser->can_hoist;
 
     expect(parser, TOKEN_LBRACE, "expected '{'");
     while (!check(parser, TOKEN_RBRACE) && !check(parser, TOKEN_EOF)) {
         Token before = parser->current;
+        parser->before.items = NULL;
+        parser->before.count = 0;
+        parser->before_capacity = 0;
+        parser->can_hoist = 1;
         Stmt *stmt = parse_stmt(parser);
+        for (int i = 0; i < parser->before.count; i++) {
+            block.items = grow(parser, block.items, block.count, &capacity, sizeof(Stmt *));
+            block.items[block.count++] = parser->before.items[i];
+        }
         block.items = grow(parser, block.items, block.count, &capacity, sizeof(Stmt *));
         block.items[block.count++] = stmt;
 
@@ -594,6 +1317,9 @@ static Block parse_block(Parser *parser) {
             parser->panic = 0;
         }
     }
+    parser->before = outer;
+    parser->before_capacity = outer_capacity;
+    parser->can_hoist = can_hoist;
     expect(parser, TOKEN_RBRACE, "expected '}'");
     return block;
 }
@@ -627,6 +1353,7 @@ static Stmt *parse_if(Parser *parser) {
     if (match(parser, TOKEN_ELSE)) {
         stmt->has_else = 1;
         if (match(parser, TOKEN_IF)) {
+            parser->can_hoist = 0;   /* this condition only runs when the first is false */
             Stmt *nested = parse_if(parser);
             stmt->else_body.items = arena_alloc(parser->arena, sizeof(Stmt *));
             stmt->else_body.items[0] = nested;
@@ -658,6 +1385,7 @@ static Stmt *parse_for(Parser *parser) {
 
 static Stmt *parse_while(Parser *parser) {
     Stmt *stmt = new_stmt(parser, STMT_WHILE);
+    parser->can_hoist = 0;   /* the condition runs again each time */
     stmt->value = parse_expr(parser);
     stmt->body = parse_block(parser);
     return stmt;
@@ -740,6 +1468,8 @@ static void parse_import(Parser *parser, Import *import) {
             import->path.length = (int)(parser->previous.start + parser->previous.length - import->path.start);
         }
     }
+
+    if (token_text(import->path, "jabu/web") || token_text(import->path, "std/web")) parser->web = 1;
 
     /* import "./eventos/": a folder, named by its last part */
     import->is_folder = 0;

@@ -1,0 +1,72 @@
+import jabu/env
+import jabu/http
+import jabu/web
+
+fn Layout(titulo: str, children: web.Html) {
+    return <html lang="pt-BR">
+        <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>{titulo}</title>
+            {web.htmx()}
+        </head>
+        <body>
+            <nav><a href="/">Início</a> <a href="/contato">Contato</a></nav>
+            <main>{children}</main>
+        </body>
+    </html>
+}
+
+// Só um pedaço da página: o HTMX troca o botão por ele, sem recarregar tudo.
+fn Contador(valor: int) {
+    return <button hx-get="/contador?valor={valor + 1}" hx-swap="outerHTML">Cliques: {valor}</button>
+}
+
+fn inicio(req: http.Request): http.Response {
+    let nome = req.query.get("nome") ?? "mundo"
+    let frutas = ["banana", "maçã", "jabuticaba"]
+    return <Layout titulo="Início">
+        <h1>Olá, {nome}!</h1>
+        <ul>
+            {for fruta in frutas}
+                <li>{fruta}</li>
+            {/for}
+        </ul>
+        <Contador valor={0} />
+    </Layout>
+}
+
+fn contador(req: http.Request): http.Response {
+    let valor = (req.query.get("valor") ?? "0").to_int() catch 0
+    if valor > 1000 {
+        return <Contador valor={0} />
+    }
+    return <Contador valor={valor} />
+}
+
+fn contato(req: http.Request): http.Response {
+    return <Layout titulo="Contato">
+        <form method="post">
+            <input name="nome" placeholder="Seu nome" required>
+            <button>Enviar</button>
+        </form>
+    </Layout>
+}
+
+fn enviar(req: http.Request): http.Response {
+    let nome = web.form(req).get("nome") ?? ""
+    return <Layout titulo="Obrigado"><h1>Valeu, {nome}!</h1></Layout>
+}
+
+fn main() {
+    let porta = (env.get("PORT") ?? "8080").to_int() catch 8080
+    http.serve(porta, [
+        http.get("/", inicio),
+        http.get("/contador", contador),
+        http.get("/contato", contato),
+        http.post("/contato", enviar),
+        http.fallback(fn(req) { return web.page(404, <Layout titulo="Não achei"><h1>Essa página não existe</h1></Layout>) }),
+    ]) catch e {
+        print(e)
+    }
+}

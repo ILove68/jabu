@@ -3,6 +3,12 @@
 All notable changes to Jabu are listed here.
 Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add things, and code that works keeps working.
 
+## Unreleased
+
+### Added
+
+- `jabu/web`: HTML inside the code. In a file that imports it, `return <h1>Olá, {nome}!</h1>` works in a normal `.jabu` file, with `{if}`, `{else}`, `{for}`, fragments and components (`<Card titulo="Oi">...</Card>` calls `fn Card(titulo: str, children: web.Html)`, checked when compiling). HTML has its own type, `web.Html`, so every other `{value}` is escaped, addresses like `javascript:` are refused in links, and `disabled={false}` writes nothing. A function that gives an `http.Response` can return HTML directly. Also `web.page`, `web.form`, `web.cookie`, `web.with_cookie`, `web.classes` and `web.htmx`. Inspired by JabuX.
+
 ## 1.12.0
 
 ### Added

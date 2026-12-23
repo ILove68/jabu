@@ -1,0 +1,7 @@
+tests/std_web_types_errors.jabu:13: error: this can be none: use '??', or {if let x = ...} in the HTML
+tests/std_web_types_errors.jabu:14: error: this can fail: handle the error with '?' or 'catch' before putting it in the HTML
+tests/std_web_types_errors.jabu:15: error: HTML can't go inside an attribute
+tests/std_web_types_errors.jabu:16: error: expected str but got int
+tests/std_web_types_errors.jabu:17: error: expected str but got std.web.Html
+tests/std_web_types_errors.jabu:19: error: 'for ... in' needs a list, a map or a range like '1 to 10', got int
+tests/std_web_types_errors.jabu:20: error: unknown name 'y'

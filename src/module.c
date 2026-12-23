@@ -320,7 +320,7 @@ static void load_imports(int index) {
                 if (strcmp(std_sources[s].name, std_name) == 0) known = 1;
             }
             if (!known) {
-                error(module, import->path.line, "there is no %s (the standard library has fs, time, env, http, json, ws, term and crypto)%s", written, "");
+                error(module, import->path.line, "there is no %s (the standard library has fs, time, env, http, json, ws, term, crypto, image and web)%s", written, "");
                 continue;
             }
             char key[80];
@@ -680,8 +680,100 @@ static void rename_exprs(const Module *module, Expr **exprs, int count) {
     for (int i = 0; i < count; i++) rename_expr(module, exprs[i]);
 }
 
+/* The file of a folder import that has this component, or -1. */
+static int folder_component(const Module *module, int import_index, Token name) {
+    const Folder *folder = &module->folders[import_index];
+    for (int f = 0; f < folder->count; f++) {
+        const FnDecl *fn = find_fn(&modules[folder->items[f]], name.start, name.length);
+        if (fn != NULL && fn->is_pub) return folder->items[f];
+    }
+    return -1;
+}
+
+/* <Card titulo="Oi">...</Card> came from the parser as a call with the names of the props.
+   Here the function is known, so they go in the order of its parameters. */
+static void order_props(const Module *module, Expr *expr) {
+    Token tag = expr->token;
+    char written[100];
+    snprintf(written, sizeof(written), "%.*s", tag.length, tag.start);
+    Expr *callee = expr->left;
+    Token name = callee->token;
+    const FnDecl *fn = NULL;
+    if (callee->kind == EXPR_NAME) {
+        Token original;
+        int target = picked(module, name.start, name.length, &original);
+        fn = find_fn(module, name.start, name.length);
+        if (fn == NULL && target >= 0) fn = find_fn(&modules[target], original.start, original.length);
+    } else {
+        Token qualifier = callee->left->token;
+        int target = imported(module, qualifier.start, qualifier.length);
+        if (target < 0) {
+            /* import "./componentes/" and <componentes.Card>: the file of the folder that has it */
+            int folder = folder_import(module, qualifier.start, qualifier.length);
+            if (folder >= 0) target = folder_component(module, folder, name);
+            if (target >= 0) expr->left = new_name(make_token(modules[target].prefix, name.start, name.length, name.line));
+        }
+        if (target >= 0) fn = find_fn(&modules[target], name.start, name.length);
+    }
+    Token *names = expr->names;
+    expr->names = NULL;
+    if (fn == NULL) {
+        error(module, tag.line, "there is no component <%s>: it is a function that gives HTML, in this file or imported%s", written, "");
+        return;
+    }
+
+    Expr **args = arena_alloc(arena, sizeof(Expr *) * (size_t)(fn->param_count + 1));
+    for (int i = 0; i < expr->arg_count; i++) {
+        char prop[100];
+        snprintf(prop, sizeof(prop), "%.*s", names[i].length, names[i].start);
+        int found = -1;
+        for (int p = 0; p < fn->param_count; p++) {
+            if (same(fn->params[p].name, names[i].start, names[i].length)) found = p;
+        }
+        if (found < 0 && strcmp(prop, "children") == 0) {
+            error(module, names[i].line, "<%s> can't have anything inside: add the parameter 'children: web.Html' to it%s", written, "");
+        } else if (found < 0) {
+            error(module, names[i].line, "<%s> has no prop '%s'", written, prop);
+        } else if (args[found] != NULL) {
+            error(module, names[i].line, "<%s> has '%s' twice", written, prop);
+        } else {
+            args[found] = expr->args[i];
+        }
+    }
+    for (int p = 0; p < fn->param_count; p++) {
+        if (args[p] != NULL) continue;
+        Token type = fn->params[p].type;
+        char prop[100];
+        snprintf(prop, sizeof(prop), "%.*s", fn->params[p].name.length, fn->params[p].name.start);
+        if (type.length > 0 && type.start[type.length - 1] == '?') {
+            /* "foto: str?" can be left out */
+            Token none = { TOKEN_NONE, "none", 4, tag.line };
+            args[p] = new_name(none);
+            args[p]->kind = EXPR_NONE;
+        } else if (strcmp(prop, "children") == 0) {
+            /* <Card></Card>: nothing inside */
+            Token empty = { TOKEN_STRING, "", 0, tag.line };
+            Expr *text = new_name(empty);
+            text->kind = EXPR_STRING;
+            text->is_piece = 1;
+            Expr *call = new_name(tag);
+            call->kind = EXPR_CALL;
+            call->left = new_name(make_token("std.web.", "raw", 3, tag.line));
+            call->args = arena_alloc(arena, sizeof(Expr *));
+            call->args[0] = text;
+            call->arg_count = 1;
+            args[p] = call;
+        } else {
+            error(module, tag.line, "<%s> needs the prop '%s'", written, prop);
+        }
+    }
+    expr->args = args;
+    expr->arg_count = had_error ? 0 : fn->param_count;
+}
+
 static void rename_expr(const Module *module, Expr *expr) {
     if (expr == NULL) return;
+    if (expr->kind == EXPR_CALL && expr->names != NULL) order_props(module, expr);
 
     int folder = folder_call(module, expr);
     if (folder >= 0) {

@@ -1,0 +1,9 @@
+import jabu/web
+
+pub fn Card(titulo: str, children: web.Html, nota: str?, ativo: bool): web.Html {
+    return <section class={web.classes({"card": true, "ativo": ativo})}>
+        <h2>{titulo}</h2>
+        {if let texto = nota}<small>{texto}</small>{/if}
+        {children}
+    </section>
+}

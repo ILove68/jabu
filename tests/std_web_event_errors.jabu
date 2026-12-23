@@ -1,0 +1,6 @@
+import jabu/web
+
+fn main() {
+    let nome = "x"
+    let a = <button onclick={nome}>x</button>
+}

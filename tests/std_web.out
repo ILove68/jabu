@@ -1,0 +1,61 @@
+text: <p>&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; &amp; &quot;y&quot;</p>
+attribute: <a title="&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; &amp; &quot;y&quot;" class="a &lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; &amp; &quot;y&quot; b">x</a>
+urls: <a href="#">1</a><a href="#">2</a><a href="/u/7?a=1&amp;b=2:3">3</a>
+bools: <input disabled required aria-hidden="false" value="7">
+quotes: <div x-data='{ "a": 1 }' onclick="f({ a: 1 })">\o/ "ok" &#123;</div>
+script: <script>if (a < b) { c("}") }</script>
+raw: <p><b>oi</b>&amp;lt;</p>
+void: <p>a<br>b<br><i></i>c</p>
+comment: <p>a</p>
+pre: <pre>a
+    b</pre>
+list: <ul>
+
+<li>0: a</li>
+
+<li>1: &lt;b&gt;</li>
+
+</ul>
+list of html: <p><b>1</b><i>2</i></p>
+levels: <b>alto</b><b>médio</b><b>baixo</b>
+range: <p>1;12;123;1234;</p>
+card: <section class="card ativo">
+<h2>Oi 2</h2>
+
+x <b>y</b>
+</section>
+card with note: <section class="card">
+<h2>&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; &amp; &quot;y&quot;</h2>
+<small>n</small>
+
+</section>
+folder: <p class="aviso">oi</p>
+components in a loop: <main>
+
+<section class="card ativo">
+<h2>Café</h2>
+
+
+<b>caro</b>
+
+</section>
+
+<section class="card">
+<h2>Pão</h2>
+
+
+barato
+
+</section>
+
+</main>
+fails: <i>deu</i>
+fails: <b>não</b>
+true
+<!doctype html><html><body>Olá, Ana &amp; Bia</body></html>
+404 text/html; charset=utf-8 <h1>Não achei</h1>
+<p>POST</p>
+{"nome": "Ana Maria", "email": "a@b.com", "ok": ""}
+João -
+nome=a%20b; Path=/; HttpOnly; SameSite=Lax
+#/a?x=1:2HTTPS://a.b

@@ -1487,6 +1487,15 @@ static Type check_call(Gen *gen, const Expr *expr) {
     return fn_result(gen, fn);
 }
 
+/* web.Html, the type of <p>...</p> in the code (jabu/web) */
+static int is_html(Type type) {
+    return is_struct(type) && token_is(struct_of(type)->name, "std.web.Html");
+}
+
+static int is_html_list(Type type) {
+    return is_list(type) && is_html(elem_of(type));
+}
+
 static Type check_expr(Gen *gen, const Expr *expr) {
     int line = expr->token.line;
 
@@ -1826,6 +1835,23 @@ static Type check_expr(Gen *gen, const Expr *expr) {
             }
             return result;
         }
+
+        case EXPR_HTML: {
+            Type type = check_expr(gen, expr->left);
+            if (type == TYPE_ERROR) return TYPE_ERROR;
+            if (type == TYPE_VOID) {
+                error(gen, line, "this has no value to put in the HTML%s%s", "", "");
+            } else if (is_res(type)) {
+                error(gen, line, "this can fail: handle the error with '?' or 'catch' before putting it in the HTML%s%s", "", "");
+            } else if (is_opt(type) || type == TYPE_NONE) {
+                error(gen, line, "this can be none: use '?\?', or {if let x = ...} in the HTML%s%s", "", "");
+            } else if (expr->html != HTML_CONTENT && (is_html(type) || is_html_list(type))) {
+                error(gen, line, "HTML can't go inside an attribute%s%s", "", "");
+            } else {
+                return TYPE_STR;
+            }
+            return TYPE_ERROR;
+        }
     }
     return TYPE_ERROR;
 }
@@ -1904,6 +1930,40 @@ static void emit_to_text(Gen *gen, const Expr *expr, Type type) {
     }
     emit_expr(gen, expr);
     fprintf(gen->out, ")");
+}
+
+/* A {value} inside HTML. What is already HTML goes as it is, and everything else is escaped. */
+static void emit_html(Gen *gen, const Expr *expr) {
+    Type type = check_expr(gen, expr->left);
+    if (gen->had_error) return;
+    const Token name = expr->name;
+    if (is_html(type)) {
+        fprintf(gen->out, "(");
+        emit_expr(gen, expr->left);
+        fprintf(gen->out, ").m_code");
+        return;
+    }
+    if (is_html_list(type)) {
+        fprintf(gen->out, "f_std__web__join(");
+        emit_expr(gen, expr->left);
+        fprintf(gen->out, ").m_code");
+        return;
+    }
+    int whole = expr->html == HTML_ATTRIBUTE || expr->html == HTML_URL;
+    /* disabled={x} is there or not. aria-x and data-x are always there, as "true" or "false" */
+    int spelled = name.length > 5 && (memcmp(name.start, "aria-", 5) == 0 || memcmp(name.start, "data-", 5) == 0);
+    if (whole && type == TYPE_BOOL && !spelled) {
+        fprintf(gen->out, "(");
+        emit_expr(gen, expr->left);
+        fprintf(gen->out, " ? \" %.*s\" : \"\")", name.length, name.start);
+        return;
+    }
+    if (whole) fprintf(gen->out, "jabu_concat_n(3, \" %.*s=\\\"\", ", name.length, name.start);
+    if (expr->html == HTML_URL) fprintf(gen->out, "f_std__web__escape(f_std__web__url(");
+    else fprintf(gen->out, "f_std__web__escape(");
+    emit_to_text(gen, expr->left, type);
+    fprintf(gen->out, expr->html == HTML_URL ? "))" : ")");
+    if (whole) fprintf(gen->out, ", \"\\\"\")");
 }
 
 static void emit_value(Gen *gen, const Expr *expr, Type wanted);
@@ -2215,6 +2275,9 @@ static void emit_expr(Gen *gen, const Expr *expr) {
             emit_expr(gen, expr->right);
             fprintf(gen->out, ")");
             break;
+        case EXPR_HTML:
+            emit_html(gen, expr);
+            break;
         case EXPR_INTERP:
             fprintf(gen->out, "jabu_concat_n(%d", expr->arg_count);
             for (int i = 0; i < expr->arg_count; i++) {
@@ -2385,6 +2448,37 @@ static void hoist(Gen *gen, const Expr *expr, int value_used) {
     fprintf(gen->out, "}\n");
 }
 
+/* return <p>...</p> in a function that gives an http.Response is a page with status 200. */
+static void html_as_response(Gen *gen, const Stmt *stmt, Type wanted) {
+    if (stmt->value == NULL || stmt->value->kind == EXPR_CATCH || !is_struct(wanted)) return;
+    if (!token_is(struct_of(wanted)->name, "std.http.Response")) return;
+    const Expr *value = stmt->value;
+    if (value->kind == EXPR_CALL && value->left->kind == EXPR_NAME && token_is(value->left->token, "error")) return;
+    if (!is_html(check_expr(gen, value))) return;
+    Expr **args = keep_alloc(sizeof(Expr *) * 2);
+    Expr *status = keep_alloc(sizeof(Expr));
+    Expr *callee = keep_alloc(sizeof(Expr));
+    Expr *call = keep_alloc(sizeof(Expr));
+    if (args == NULL || status == NULL || callee == NULL || call == NULL) return;
+    memset(status, 0, sizeof(Expr));
+    memset(callee, 0, sizeof(Expr));
+    memset(call, 0, sizeof(Expr));
+    Token ok = { TOKEN_INT, "200", 3, stmt->line };
+    Token page = { TOKEN_IDENT, "std.web.page", 12, stmt->line };
+    status->kind = EXPR_INT;
+    status->token = ok;
+    callee->kind = EXPR_NAME;
+    callee->token = page;
+    call->kind = EXPR_CALL;
+    call->token = page;
+    call->left = callee;
+    call->args = args;
+    call->arg_count = 2;
+    args[0] = status;
+    args[1] = (Expr *)value;
+    ((Stmt *)stmt)->value = call;
+}
+
 static void emit_stmt_inner(Gen *gen, const Stmt *stmt);
 
 static void emit_stmt(Gen *gen, const Stmt *stmt) {
@@ -2396,7 +2490,9 @@ static void emit_stmt(Gen *gen, const Stmt *stmt) {
     /* let o: Opcoes = { ... }, o = { ... } and return { ... } know the struct they want */
     if (stmt->kind == STMT_LET && stmt->has_type) as_struct(gen, stmt->value, type_from_token(gen, stmt->type));
     if (stmt->kind == STMT_RETURN && gen->return_type != TYPE_ERROR) {
-        as_struct(gen, stmt->value, is_res(gen->return_type) ? ok_of(gen->return_type) : gen->return_type);
+        Type wanted = is_res(gen->return_type) ? ok_of(gen->return_type) : gen->return_type;
+        as_struct(gen, stmt->value, wanted);
+        html_as_response(gen, stmt, wanted);
     }
     if (stmt->kind == STMT_ASSIGN && stmt->value != NULL && stmt->value->kind == EXPR_MAP) {
         if (stmt->target != NULL) {
@@ -3484,6 +3580,13 @@ static int fn_type_params(Token type, Token *out, int max, int *count) {
     return p < end;
 }
 
+static int uses_web(Gen *gen) {
+    for (int i = 0; i < gen->program->struct_count; i++) {
+        if (token_is(gen->program->structs[i].name, "std.web.Html")) return 1;
+    }
+    return 0;
+}
+
 static void fill_anon(Gen *gen, const Expr *value, Token wanted) {
     if (value == NULL || value->kind != EXPR_NAME || wanted.length == 0) return;
     FnDecl *fn = (FnDecl *)find_fn(gen, value->token);
@@ -3509,6 +3612,15 @@ static void fill_anon(Gen *gen, const Expr *value, Token wanted) {
     }
     for (int i = 0; i < count; i++) {
         if (fn->params[i].type.length == 0) fn->params[i].type = params[i];
+    }
+    if (!fn->has_return_type && uses_web(gen) && returns_value(&fn->body)) {
+        /* http.get("/", fn(req) { return <p>oi</p> }): it has to know it gives a response, to make one from the HTML */
+        Type type = type_from_token(gen, wanted);
+        Type result = is_fn(type) ? fn_of(type)->result : TYPE_ERROR;
+        if (is_struct(result) && token_is(struct_of(result)->name, "std.http.Response")) {
+            fn->return_type = struct_of(result)->name;
+            fn->has_return_type = 1;
+        }
     }
 }
 

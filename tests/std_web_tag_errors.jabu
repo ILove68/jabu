@@ -1,0 +1,11 @@
+import jabu/web
+
+fn main() {
+    let a = <main>
+        <p>oi</b>
+    </main>
+}
+
+fn depois() {
+    let x = 1
+}

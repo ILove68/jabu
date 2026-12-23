@@ -92,6 +92,11 @@ static void print_expr(const Expr *expr) {
             print_expr(expr->right);
             printf(")");
             break;
+        case EXPR_HTML:
+            printf("(html ");
+            print_expr(expr->left);
+            printf(")");
+            break;
         case EXPR_INTERP:
             printf("(text");
             for (int i = 0; i < expr->arg_count; i++) {

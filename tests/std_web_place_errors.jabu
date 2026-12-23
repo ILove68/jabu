@@ -1,0 +1,8 @@
+import jabu/web
+
+fn main() {
+    let ok = true
+    while ok and <p>{if ok}a{/if}</p>.code == "" {
+        print("x")
+    }
+}

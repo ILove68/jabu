@@ -27,8 +27,16 @@ typedef enum {
     EXPR_MAP,
     EXPR_NONE,      /* none */
     EXPR_TRY,       /* value? : stop here and pass the error (or none) up */
-    EXPR_CATCH      /* value catch fallback, or value catch e { ... } */
+    EXPR_CATCH,     /* value catch fallback, or value catch e { ... } */
+    EXPR_HTML       /* a {value} inside HTML: left is the value, html says where it is */
 } ExprKind;
+
+typedef enum {
+    HTML_CONTENT,   /* <p>{value}</p> */
+    HTML_ATTRIBUTE, /* class={value}: writes the whole attribute, or nothing when it is false */
+    HTML_URL,       /* href={value}: the same, and the address is checked */
+    HTML_INSIDE     /* class="card {value}" */
+} HtmlPlace;
 
 struct Expr {
     ExprKind kind;
@@ -37,12 +45,13 @@ struct Expr {
     Expr *right;
     Expr **args;
     int arg_count;
-    Token *names;
+    Token *names;  /* the fields of a struct, or the props of a component: <Card titulo="Oi"> */
     Expr **keys;   /* the keys of a map literal; the values are in args */
     int is_piece;
     Block *block;  /* the block of "catch e { ... }" */
     int has_name;  /* "catch e": the name is in name */
     Token name;
+    HtmlPlace html;   /* for EXPR_HTML; the attribute is in name */
 };
 
 

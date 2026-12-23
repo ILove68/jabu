@@ -32,6 +32,7 @@ Já vem com a Jabu. É só dar `import`:
 - [jabu/term](std/term.md): teclas uma a uma, cores e cursor, pra menus e jogos no terminal
 - [jabu/crypto](std/crypto.md): SHA-256, HMAC, base64, números aleatórios seguros, UUID e Ed25519
 - [jabu/image](std/image.md): abrir, redimensionar, cortar e salvar imagens, e ler as cores dos pixels
+- [jabu/web](std/web.md): HTML dentro do código, com componentes e escape automático, pra sites
 
 ## Guias
 

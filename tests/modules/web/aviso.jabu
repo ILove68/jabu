@@ -1,0 +1,5 @@
+import jabu/web
+
+pub fn Aviso(children: web.Html) {
+    return <p class="aviso">{children}</p>
+}

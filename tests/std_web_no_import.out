@@ -1,0 +1,1 @@
+tests/std_web_no_import.jabu:2: error: HTML in the code needs 'import jabu/web' at the top of the file

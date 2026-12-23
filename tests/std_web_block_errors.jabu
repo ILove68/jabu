@@ -1,0 +1,7 @@
+import jabu/web
+
+fn main() {
+    let a = <main>
+        {if true}<p>oi</p>
+    </main>
+}

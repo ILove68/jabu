@@ -1,0 +1,23 @@
+import jabu/web
+
+fn Selo(texto: str) {
+    return <i>{texto}</i>
+}
+
+fn falha(): str ! str {
+    return error("x")
+}
+
+fn main() {
+    let nome: str? = none
+    let a = <p>{nome}</p>
+    let b = <p>{falha()}</p>
+    let c = <p class={<b>x</b>}>x</p>
+    let d = <Selo texto={1} />
+    let e: str = <p>x</p>
+    let f = <ul>
+        {for x in 5}
+            <li>{y}</li>
+        {/for}
+    </ul>
+}
