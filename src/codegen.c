@@ -13,12 +13,15 @@ typedef enum {
     TYPE_EMPTY_MAP,
     TYPE_NONE,
     TYPE_INFER,      /* the return type of "fn dobro(x: int) { return x * 2 }", before the first return */
+    TYPE_ANY,        /* any: a value of any type, opened with 'is' */
     TYPE_STRUCT = 100,
     TYPE_LIST = 10000,
     TYPE_FN = 20000,
     TYPE_MAP = 30000,
     TYPE_OPT = 40000,
-    TYPE_RES = 50000
+    TYPE_RES = 50000,
+    TYPE_UNION = 60000,   /* int | str | bool: in C the same box as any */
+    TYPE_CHOICE = 70000   /* "get" | "post": a str (or int) that can only be one of these */
 } BaseType;
 
 typedef int Type;
@@ -48,6 +51,8 @@ typedef struct {
     int hoisted_id[64];
     int hoisted_count;
     int in_anon;              /* checking a fn(...) { } written inside other code */
+    const Expr *last_expr;    /* the last value checked, and its type before "get" | "post" becomes str */
+    Type last_exact;
 } Gen;
 
 static const Program *current_program;
@@ -141,7 +146,120 @@ static ResType res_types[MAX_RES_TYPES];
 static int res_type_count = 0;
 
 static int is_res(Type type) {
-    return type >= TYPE_RES && type - TYPE_RES < res_type_count;
+    return type >= TYPE_RES && type < TYPE_UNION && type - TYPE_RES < res_type_count;
+}
+
+/* int | str | bool. The members are never unions, any or none. */
+#define MAX_UNION_TYPES 128
+#define MAX_UNION_MEMBERS 16
+typedef struct {
+    Type members[MAX_UNION_MEMBERS];
+    int count;
+} UnionType;
+static UnionType union_types[MAX_UNION_TYPES];
+static int union_type_count = 0;
+static int uses_box = 0;   /* a union or any exists, so the C needs jabu_any */
+
+static int is_union(Type type) {
+    return type >= TYPE_UNION && type < TYPE_CHOICE && type - TYPE_UNION < union_type_count;
+}
+
+static int is_boxed(Type type) {
+    return type == TYPE_ANY || is_union(type);
+}
+
+static int union_has(Type type, Type member) {
+    const UnionType *u = &union_types[type - TYPE_UNION];
+    for (int i = 0; i < u->count; i++) {
+        if (u->members[i] == member) return 1;
+    }
+    return 0;
+}
+
+static Type union_of(const Type *members, int count) {
+    Type sorted[MAX_UNION_MEMBERS];
+    int n = 0;
+    for (int i = 0; i < count; i++) {
+        int seen = 0;
+        for (int j = 0; j < n; j++) seen |= sorted[j] == members[i];
+        if (!seen && n < MAX_UNION_MEMBERS) sorted[n++] = members[i];
+    }
+    for (int i = 1; i < n; i++) {
+        for (int j = i; j > 0 && sorted[j - 1] > sorted[j]; j--) {
+            Type t = sorted[j];
+            sorted[j] = sorted[j - 1];
+            sorted[j - 1] = t;
+        }
+    }
+    if (n == 1) return sorted[0];
+    for (int i = 0; i < union_type_count; i++) {
+        if (union_types[i].count != n) continue;
+        int same = 1;
+        for (int j = 0; j < n; j++) same &= union_types[i].members[j] == sorted[j];
+        if (same) return TYPE_UNION + i;
+    }
+    if (union_type_count == MAX_UNION_TYPES) return TYPE_ERROR;
+    memcpy(union_types[union_type_count].members, sorted, sizeof(Type) * (size_t)n);
+    union_types[union_type_count].count = n;
+    uses_box = 1;
+    return TYPE_UNION + union_type_count++;
+}
+
+/* "get" | "post", or 1 | 2 | 3: the values are kept as written (without the quotes). */
+#define MAX_CHOICE_TYPES 128
+#define MAX_CHOICE_VALUES 32
+typedef struct {
+    Type base;
+    Token values[MAX_CHOICE_VALUES];
+    int count;
+} ChoiceType;
+static ChoiceType choice_types[MAX_CHOICE_TYPES];
+static int choice_type_count = 0;
+
+static int is_choice(Type type) {
+    return type >= TYPE_CHOICE && type - TYPE_CHOICE < choice_type_count;
+}
+
+static Type choice_base(Type type) {
+    return is_choice(type) ? choice_types[type - TYPE_CHOICE].base : type;
+}
+
+static int same_value(Type base, Token a, Token b) {
+    if (base == TYPE_INT) return strtoll(a.start, NULL, 10) == strtoll(b.start, NULL, 10);
+    return a.length == b.length && memcmp(a.start, b.start, (size_t)a.length) == 0;
+}
+
+static int choice_has(Type type, Token value) {
+    const ChoiceType *c = &choice_types[type - TYPE_CHOICE];
+    for (int i = 0; i < c->count; i++) {
+        if (same_value(c->base, c->values[i], value)) return 1;
+    }
+    return 0;
+}
+
+/* every value of 'small' is also in 'big' */
+static int choice_inside(Type big, Type small) {
+    if (choice_base(big) != choice_base(small)) return 0;
+    const ChoiceType *c = &choice_types[small - TYPE_CHOICE];
+    for (int i = 0; i < c->count; i++) {
+        if (!choice_has(big, c->values[i])) return 0;
+    }
+    return 1;
+}
+
+static Type choice_of(Type base, const Token *values, int count) {
+    for (int i = 0; i < choice_type_count; i++) {
+        const ChoiceType *c = &choice_types[i];
+        if (c->base != base || c->count != count) continue;
+        int same = 1;
+        for (int j = 0; j < count; j++) same &= same_value(base, c->values[j], values[j]);
+        if (same) return TYPE_CHOICE + i;
+    }
+    if (choice_type_count == MAX_CHOICE_TYPES) return TYPE_ERROR;
+    choice_types[choice_type_count].base = base;
+    memcpy(choice_types[choice_type_count].values, values, sizeof(Token) * (size_t)count);
+    choice_types[choice_type_count].count = count;
+    return TYPE_CHOICE + choice_type_count++;
 }
 
 static Type ok_of(Type type) {
@@ -300,6 +418,26 @@ static const char *fn_type_name(Type type) {
 }
 
 static const char *type_name(Type type) {
+    if (type == TYPE_ANY) return "any";
+    if (is_union(type) || is_choice(type)) {
+        char text[256];
+        size_t length = 0;
+        int count = is_union(type) ? union_types[type - TYPE_UNION].count : choice_types[type - TYPE_CHOICE].count;
+        for (int i = 0; i < count && length < sizeof(text); i++) {
+            const char *sep = i > 0 ? " | " : "";
+            if (is_union(type)) {
+                length += (size_t)snprintf(text + length, sizeof(text) - length, "%s%s", sep, type_name(union_types[type - TYPE_UNION].members[i]));
+            } else {
+                const ChoiceType *c = &choice_types[type - TYPE_CHOICE];
+                const char *quote = c->base == TYPE_STR ? "\"" : "";
+                length += (size_t)snprintf(text + length, sizeof(text) - length, "%s%s%.*s%s", sep, quote,
+                                           c->values[i].length, c->values[i].start, quote);
+            }
+        }
+        char *buffer = next_type_buffer();
+        snprintf(buffer, sizeof(type_buffer[0]), "%.120s", text);
+        return buffer;
+    }
     if (is_opt(type)) {
         const char *inner = type_name(inner_of(type));
         char *buffer = next_type_buffer();
@@ -348,6 +486,8 @@ static const char *list_name(Type type, const char *prefix) {
 }
 
 static const char *c_type(Type type) {
+    if (is_boxed(type)) return "jabu_any";
+    if (is_choice(type)) type = choice_base(type);
     if (is_opt(type) || is_res(type)) {
         char *buffer = next_type_buffer();
         snprintf(buffer, sizeof(type_buffer[0]), is_opt(type) ? "opt%d" : "res%d", is_opt(type) ? type - TYPE_OPT : type - TYPE_RES);
@@ -542,7 +682,137 @@ static Type fn_type_from_token(Gen *gen, Token token) {
     return type;
 }
 
+/* The first 'c' that is not inside brackets or quotes, or NULL. */
+static const char *top_level(const char *p, const char *end, char c) {
+    int depth = 0;
+    for (; p < end; p++) {
+        if (*p == '"') {
+            for (p++; p < end && *p != '"'; p++) {
+                if (*p == '\\' && p + 1 < end) p++;
+            }
+            if (p >= end) return NULL;
+            continue;
+        }
+        if (*p == c && depth == 0) return p;
+        if (*p == '(' || *p == '[' || *p == '{') depth++;
+        else if (*p == ')' || *p == ']' || *p == '}') depth--;
+    }
+    return NULL;
+}
+
+static int is_literal_piece(Token piece) {
+    if (piece.length == 0) return 0;
+    char first = piece.start[0];
+    return first == '"' || (first >= '0' && first <= '9') || (first == '-' && piece.length > 1);
+}
+
+/* int | str | bool, or "get" | "post" */
+static Type union_from_token(Gen *gen, Token token) {
+    const char *end = token.start + token.length;
+    Token pieces[MAX_CHOICE_VALUES];
+    int count = 0;
+    const char *p = token.start;
+    for (;;) {
+        const char *bar = top_level(p, end, '|');
+        if (count == MAX_CHOICE_VALUES) {
+            error(gen, token.line, "too many options in '%s'%s", text(token, 0), "");
+            return TYPE_ERROR;
+        }
+        pieces[count++] = trimmed(p, bar != NULL ? bar : end, token.line);
+        if (bar == NULL) break;
+        p = bar + 1;
+    }
+
+    int literals = 0;
+    for (int i = 0; i < count; i++) {
+        if (pieces[i].length == 0) {
+            error(gen, token.line, "missing a type next to '|' in '%s'%s", text(token, 0), "");
+            return TYPE_ERROR;
+        }
+        literals += is_literal_piece(pieces[i]);
+    }
+
+    if (literals > 0) {
+        if (literals != count) {
+            error(gen, token.line, "'%s' mixes fixed values and types: use only values, like \"get\" | \"post\"%s", text(token, 0), "");
+            return TYPE_ERROR;
+        }
+        Type base = pieces[0].start[0] == '"' ? TYPE_STR : TYPE_INT;
+        Token values[MAX_CHOICE_VALUES];
+        for (int i = 0; i < count; i++) {
+            Token piece = pieces[i];
+            Type kind = piece.start[0] == '"' ? TYPE_STR : TYPE_INT;
+            if (kind != base) {
+                error(gen, token.line, "the values of '%s' must all be texts or all be numbers%s", text(token, 0), "");
+                return TYPE_ERROR;
+            }
+            if (kind == TYPE_STR) {
+                if (piece.length < 2 || piece.start[piece.length - 1] != '"' || memchr(piece.start + 1, '{', (size_t)piece.length - 2) != NULL) {
+                    error(gen, token.line, "a fixed value is plain text, without {}: '%s'%s", text(piece, 0), "");
+                    return TYPE_ERROR;
+                }
+                values[i] = (Token){ TOKEN_STRING, piece.start + 1, piece.length - 2, piece.line };
+            } else {
+                const char *q = piece.start + (piece.start[0] == '-');
+                for (; q < piece.start + piece.length; q++) {
+                    if (*q < '0' || *q > '9') {
+                        error(gen, token.line, "'%s' is not a number%s", text(piece, 0), "");
+                        return TYPE_ERROR;
+                    }
+                }
+                values[i] = piece;
+            }
+            for (int j = 0; j < i; j++) {
+                if (same_value(base, values[j], values[i])) {
+                    error(gen, token.line, "'%s' is written twice in '%s'", text(piece, 0), text(token, 1));
+                    return TYPE_ERROR;
+                }
+            }
+        }
+        Type choice = choice_of(base, values, count);
+        if (choice == TYPE_ERROR) error(gen, token.line, "too many kinds of fixed values in one program%s%s", "", "");
+        return choice;
+    }
+
+    Type members[MAX_UNION_MEMBERS * 2];
+    int n = 0;
+    for (int i = 0; i < count; i++) {
+        Type member = type_from_token(gen, pieces[i]);
+        if (member == TYPE_ERROR) return TYPE_ERROR;
+        if (member == TYPE_ANY) return TYPE_ANY;
+        if (is_choice(member)) member = choice_base(member);
+        if (is_res(member)) {
+            error(gen, token.line, "a type with '!' can't be one of the options of '|'%s%s", "", "");
+            return TYPE_ERROR;
+        }
+        if (is_union(member)) {
+            for (int m = 0; m < union_types[member - TYPE_UNION].count && n < MAX_UNION_MEMBERS * 2; m++) {
+                members[n++] = union_types[member - TYPE_UNION].members[m];
+            }
+        } else if (n < MAX_UNION_MEMBERS * 2) {
+            members[n++] = member;
+        }
+    }
+    if (n > MAX_UNION_MEMBERS) {
+        error(gen, token.line, "too many types in '%s'%s", text(token, 0), "");
+        return TYPE_ERROR;
+    }
+    Type result = union_of(members, n);
+    if (result == TYPE_ERROR) error(gen, token.line, "too many kinds of '|' types in one program%s%s", "", "");
+    return result;
+}
+
 static Type type_from_token(Gen *gen, Token token) {
+    if (token.length >= 2 && token.start[0] == '(' && token.start[token.length - 1] == ')' &&
+        top_level(token.start + 1, token.start + token.length, ')') == token.start + token.length - 1) {
+        return type_from_token(gen, trimmed(token.start + 1, token.start + token.length - 1, token.line));
+    }
+    if (top_level(token.start, token.start + token.length, '!') == NULL &&
+        top_level(token.start, token.start + token.length, '|') != NULL &&
+        !(token.length >= 3 && memcmp(token.start, "fn", 2) == 0 && (token.start[2] == '(' || token.start[2] == ' ') &&
+          top_level(token.start + 2, token.start + token.length, ':') != NULL)) {
+        return union_from_token(gen, token);
+    }
     if (token.length >= 3 && memcmp(token.start, "fn", 2) == 0 && (token.start[2] == '(' || token.start[2] == ' ')) {
         return fn_type_from_token(gen, token);
     }
@@ -621,6 +891,10 @@ static Type type_from_token(Gen *gen, Token token) {
         return list;
     }
     if (token_is(token, "int")) return TYPE_INT;
+    if (token_is(token, "any")) {
+        uses_box = 1;
+        return TYPE_ANY;
+    }
     if (token_is(token, "bool")) return TYPE_BOOL;
     if (token_is(token, "str")) return TYPE_STR;
     for (int i = 0; i < gen->program->struct_count; i++) {
@@ -861,6 +1135,20 @@ static int is_place(const Expr *expr) {
 
 static int assignable(Type wanted, Type given) {
     if (wanted == TYPE_ERROR || given == TYPE_ERROR) return 1;
+    if (is_choice(given) && !is_choice(wanted)) given = choice_base(given);
+    if (wanted == TYPE_ANY) {
+        return given != TYPE_VOID && given != TYPE_NONE && given != TYPE_EMPTY_LIST && given != TYPE_EMPTY_MAP && !is_res(given);
+    }
+    if (is_union(wanted)) {
+        if (is_union(given)) {
+            for (int i = 0; i < union_types[given - TYPE_UNION].count; i++) {
+                if (!union_has(wanted, union_types[given - TYPE_UNION].members[i])) return 0;
+            }
+            return 1;
+        }
+        return union_has(wanted, given);
+    }
+    if (is_choice(wanted)) return is_choice(given) && choice_inside(wanted, given);
     if (given == TYPE_EMPTY_LIST) return is_list(wanted);
     if (given == TYPE_EMPTY_MAP) return is_map(wanted);
     if (is_opt(wanted)) return given == TYPE_NONE || given == wanted || assignable(inner_of(wanted), given);
@@ -868,10 +1156,57 @@ static int assignable(Type wanted, Type given) {
     return wanted == given;
 }
 
-static void expect_type(Gen *gen, int line, Type wanted, Type given) {
-    if (!assignable(wanted, given)) {
-        error(gen, line, "expected %s but got %s", type_name(wanted), type_name(given));
+/* "get" written where "get" | "post" is expected. */
+static int literal_value(const Expr *expr, Type base, Token *value) {
+    if (base == TYPE_STR && expr->kind == EXPR_STRING && expr->token.length >= 2) {
+        *value = (Token){ TOKEN_STRING, expr->token.start + 1, expr->token.length - 2, expr->token.line };
+        return 1;
     }
+    if (base == TYPE_INT && expr->kind == EXPR_INT) {
+        *value = expr->token;
+        return 1;
+    }
+    if (base == TYPE_INT && expr->kind == EXPR_UNARY && expr->token.kind == TOKEN_MINUS && expr->right->kind == EXPR_INT) {
+        /* "-" and the digits are next to each other in the source */
+        *value = (Token){ TOKEN_INT, expr->token.start, (int)(expr->right->token.start + expr->right->token.length - expr->token.start), expr->token.line };
+        return 1;
+    }
+    return 0;
+}
+
+/* Can the value just checked go where 'wanted' is expected? Reports the error when not. */
+static int fits(Gen *gen, int line, Type wanted, Type given) {
+    if (gen->last_expr != NULL && choice_base(gen->last_exact) == given) given = gen->last_exact;
+    if (assignable(wanted, given)) return 1;
+    Type inner = is_opt(wanted) ? inner_of(wanted) : is_res(wanted) ? ok_of(wanted) : wanted;
+    if (is_choice(inner) && gen->last_expr != NULL && choice_base(inner) == choice_base(given)) {
+        Token value;
+        if (literal_value(gen->last_expr, choice_base(inner), &value)) {
+            if (choice_has(inner, value)) return 1;
+            char what[256];
+            const char *quote = choice_base(inner) == TYPE_STR ? "\"" : "";
+            snprintf(what, sizeof(what), "%s%.80s%s is not one of %.120s", quote, text(value, 0), quote, type_name(inner));
+            error(gen, line, "%s%s", what, "");
+            return 0;
+        }
+        error(gen, line, "expected %s but got %s: write one of the values, or use a value of that same type",
+              type_name(inner), type_name(given));
+        return 0;
+    }
+    if ((is_union(inner) || inner == TYPE_ANY) && (given == TYPE_EMPTY_LIST || given == TYPE_EMPTY_MAP || given == TYPE_NONE)) {
+        error(gen, line, "%s has no type of its own here, so it can't go in %s", type_name(given), type_name(inner));
+        return 0;
+    }
+    if (is_boxed(given) && !is_boxed(inner)) {
+        error(gen, line, "expected %s but got %s: check what it is with 'if x is ...' first", type_name(wanted), type_name(given));
+        return 0;
+    }
+    error(gen, line, "expected %s but got %s", type_name(wanted), type_name(given));
+    return 0;
+}
+
+static void expect_type(Gen *gen, int line, Type wanted, Type given) {
+    fits(gen, line, wanted, given);
 }
 
 static int needs_copy(Type type) {
@@ -891,6 +1226,7 @@ static int needs_copy(Type type) {
 }
 
 static const char *copy_func(Type type) {
+    type = choice_base(type);
     if (is_opt(type) || is_res(type)) {
         char *buffer = next_type_buffer();
         snprintf(buffer, sizeof(type_buffer[0]), "copy_%s", c_type(type));
@@ -901,6 +1237,8 @@ static const char *copy_func(Type type) {
 }
 
 static const char *text_func(Type type) {
+    type = choice_base(type);
+    if (is_boxed(type)) return "jabu_any_str";
     if (is_opt(type)) {
         char *buffer = next_type_buffer();
         snprintf(buffer, sizeof(type_buffer[0]), "str_%s", c_type(type));
@@ -1032,7 +1370,23 @@ static Type check_field(Gen *gen, const Expr *expr) {
     return TYPE_ERROR;
 }
 
+static int has_named(const Expr *call) {
+    if (call->names == NULL) return 0;
+    for (int i = 0; i < call->arg_count; i++) {
+        if (call->names[i].length > 0) return 1;
+    }
+    return 0;
+}
+
+static void no_named(Gen *gen, const Expr *call) {
+    error(gen, call->token.line, "values with a name only work when calling a function by its name, like test(value: 7)%s%s", "", "");
+}
+
 static Type check_method(Gen *gen, const Expr *expr) {
+    if (has_named(expr)) {
+        no_named(gen, expr);
+        return TYPE_ERROR;
+    }
     const Expr *field = expr->left;
     Token name = field->token;
     Type object = check_expr(gen, field->left);
@@ -1185,7 +1539,37 @@ static void *keep_alloc(size_t size) {
 
 /* novo_cliente({ token: t }): where a struct is expected, "{ name: value }" is that struct,
    as if it were written Opcoes { token: t }. Everywhere else it stays a map, as before. */
+/* [1, "a"] where [int | str] is expected: the list takes that type, and each item is checked against it. */
+static const Expr *typed_lists[256];
+static Type typed_list_types[256];
+static int typed_list_count = 0;
+
+static Type typed_list(const Expr *expr) {
+    for (int i = 0; i < typed_list_count; i++) {
+        if (typed_lists[i] == expr) return typed_list_types[i];
+    }
+    return TYPE_ERROR;
+}
+
 static void as_struct(Gen *gen, const Expr *value, Type wanted) {
+    if (value != NULL && value->kind == EXPR_MAP && value->arg_count > 0) {
+        Type map = is_opt(wanted) ? inner_of(wanted) : is_res(wanted) ? ok_of(wanted) : wanted;
+        if (is_map(map) && (is_boxed(value_of(map)) || is_choice(value_of(map))) &&
+            typed_list(value) == TYPE_ERROR && typed_list_count < 256) {
+            typed_lists[typed_list_count] = value;
+            typed_list_types[typed_list_count++] = map;
+            return;
+        }
+    }
+    if (value != NULL && value->kind == EXPR_LIST && value->arg_count > 0) {
+        Type list = is_opt(wanted) ? inner_of(wanted) : is_res(wanted) ? ok_of(wanted) : wanted;
+        if (is_list(list) && (is_boxed(elem_of(list)) || is_choice(elem_of(list))) &&
+            typed_list(value) == TYPE_ERROR && typed_list_count < 256) {
+            typed_lists[typed_list_count] = value;
+            typed_list_types[typed_list_count++] = list;
+        }
+        return;
+    }
     if (value == NULL || value->kind != EXPR_MAP) return;
     if (is_opt(wanted)) wanted = inner_of(wanted);
     if (!is_struct(wanted)) return;
@@ -1205,9 +1589,67 @@ static void as_struct(Gen *gen, const Expr *value, Type wanted) {
     (void)gen;
 }
 
+/* test("x", value: 7): puts each named value in the place of its parameter. */
+static int order_named(Gen *gen, Expr *call, const FnDecl *fn) {
+    int line = call->token.line;
+    if (!has_named(call)) return 1;
+    int count = fn->param_count;
+    Expr **args = keep_alloc(sizeof(Expr *) * (size_t)(count > 0 ? count : 1));
+    if (args == NULL) return 0;
+    for (int i = 0; i < count; i++) args[i] = NULL;
+    int ok = 1;
+    for (int i = 0; i < call->arg_count; i++) {
+        Token name = call->names[i];
+        int slot = i;
+        if (name.length > 0) {
+            slot = -1;
+            Hint hint;
+            hint_start(&hint);
+            for (int p = 0; p < count; p++) {
+                if (same_name(fn->params[p].name, name)) slot = p;
+                hint_add(&hint, name.start, name.length, fn->params[p].name.start, fn->params[p].name.length);
+            }
+            if (slot < 0) {
+                char what[200];
+                snprintf(what, sizeof(what), "'%.60s' has no parameter '%.60s'", text(last_part(fn->name), 0), text(name, 1));
+                error(gen, name.line, "%s%s", what, hint_text(&hint));
+                ok = 0;
+                continue;
+            }
+        }
+        if (slot >= count) {
+            char detail[64];
+            snprintf(detail, sizeof(detail), "%d value%s", count, count == 1 ? "" : "s");
+            error(gen, line, "'%s' expects %s", text(last_part(fn->name), 0), detail);
+            return 0;
+        }
+        if (args[slot] != NULL) {
+            error(gen, name.length > 0 ? name.line : line, "'%s' got two values%s", text(fn->params[slot].name, 0), "");
+            ok = 0;
+            continue;
+        }
+        args[slot] = call->args[i];
+    }
+    for (int p = 0; p < count && ok; p++) {
+        if (args[p] == NULL) {
+            error(gen, line, "missing the value of '%s' in this call to '%s'", text(fn->params[p].name, 0), text(last_part(fn->name), 1));
+            ok = 0;
+        }
+    }
+    if (!ok) return 0;
+    call->args = args;
+    call->arg_count = count;
+    call->names = NULL;
+    return 1;
+}
+
 static Type check_value_call(Gen *gen, const Expr *expr, Type type) {
     int line = expr->token.line;
     const FnType *fn = fn_of(type);
+    if (has_named(expr)) {
+        no_named(gen, expr);
+        return TYPE_ERROR;
+    }
     if (fn->param_count != expr->arg_count) {
         char detail[64];
         snprintf(detail, sizeof(detail), "%d value%s but got %d", fn->param_count, fn->param_count == 1 ? "" : "s",
@@ -1388,6 +1830,13 @@ static int struct_method(Gen *gen, Expr *expr, Type object) {
     if (args == NULL) return 0;
     args[0] = field->left;
     for (int i = 0; i < expr->arg_count; i++) args[i + 1] = expr->args[i];
+    if (expr->names != NULL) {
+        Token *names = keep_alloc(sizeof(Token) * (size_t)(expr->arg_count + 1));
+        if (names == NULL) return 0;
+        names[0] = (Token){ TOKEN_IDENT, field->left->token.start, 0, method.line };
+        for (int i = 0; i < expr->arg_count; i++) names[i + 1] = expr->names[i];
+        expr->names = names;
+    }
     expr->args = args;
     expr->arg_count++;
     field->kind = EXPR_NAME;
@@ -1426,6 +1875,11 @@ static Type check_call(Gen *gen, const Expr *expr) {
         if (local->type == TYPE_ERROR) return TYPE_ERROR;   /* already reported where it was made */
         if (is_fn(local->type)) return check_value_call(gen, expr, local->type);
         error(gen, line, "'%s' is %s, not a function", text(name, 0), type_name(local->type));
+        return TYPE_ERROR;
+    }
+
+    if (has_named(expr) && (token_is(name, "input") || token_is(name, "print")) && find_fn(gen, name) == NULL) {
+        no_named(gen, expr);
         return TYPE_ERROR;
     }
 
@@ -1475,6 +1929,7 @@ static Type check_call(Gen *gen, const Expr *expr) {
         return TYPE_ERROR;
     }
     info_fn(gen, written_at(expr->left), fn);
+    if (!order_named(gen, (Expr *)expr, fn)) return TYPE_ERROR;
     if (fn->param_count != expr->arg_count) {
         int self = is_method_call(expr);   /* app.start(x): the app doesn't count */
         int wanted = fn->param_count - self;
@@ -1492,10 +1947,38 @@ static Type check_call(Gen *gen, const Expr *expr) {
     return fn_result(gen, fn);
 }
 
+static Type check_exact(Gen *gen, const Expr *expr);
+
+/* The type of a value. "get" | "post" comes back as str: only fits() looks at the fixed values. */
 static Type check_expr(Gen *gen, const Expr *expr) {
+    Type type = check_exact(gen, expr);
+    gen->last_expr = expr;
+    gen->last_exact = type;
+    return choice_base(type);
+}
+
+static Type check_exact(Gen *gen, const Expr *expr) {
     int line = expr->token.line;
 
     switch (expr->kind) {
+        case EXPR_IS: {
+            Type type = check_expr(gen, expr->left);
+            Type wanted = type_from_token(gen, expr->name);
+            if (type == TYPE_ERROR || wanted == TYPE_ERROR) return TYPE_ERROR;
+            if (!is_boxed(type)) {
+                error(gen, line, "'is' works on values of a type with '|' or any, and this is %s%s", type_name(type), "");
+                return TYPE_ERROR;
+            }
+            if (is_boxed(wanted) || is_choice(wanted)) {
+                error(gen, line, "after 'is' goes one type, like 'x is int'%s%s", "", "");
+                return TYPE_ERROR;
+            }
+            if (is_union(type) && !union_has(type, wanted)) {
+                error(gen, line, "this is %s, so it is never %s", type_name(type), type_name(wanted));
+                return TYPE_ERROR;
+            }
+            return TYPE_BOOL;
+        }
         case EXPR_INT: {
             const char *max = "9223372036854775807";
             int max_length = (int)strlen(max);
@@ -1575,6 +2058,11 @@ static Type check_expr(Gen *gen, const Expr *expr) {
                     }
                     if (is_opt(left) || is_res(left)) {
                         error(gen, line, "compare %s with none, or use 'if let' to get its value%s", type_name(left), "");
+                        return TYPE_ERROR;
+                    }
+                    if (is_boxed(left) || is_boxed(right)) {
+                        error(gen, line, "a value of %s can't be compared with ==: check what it is with 'if x is int' first%s",
+                              type_name(is_boxed(left) ? left : right), "");
                         return TYPE_ERROR;
                     }
                     if (left != right) {
@@ -1671,6 +2159,22 @@ static Type check_expr(Gen *gen, const Expr *expr) {
 
         case EXPR_MAP: {
             if (expr->arg_count == 0) return TYPE_EMPTY_MAP;
+            Type typed = typed_list(expr);
+            if (typed != TYPE_ERROR) {
+                /* {"a": 1, "b": "dois"} where {str: int | str} is expected */
+                int ok = 1;
+                for (int i = 0; i < expr->arg_count; i++) {
+                    Type k = check_expr(gen, expr->keys[i]);
+                    if (k != TYPE_ERROR && k != key_of(typed)) {
+                        error(gen, line, "the keys of this map are %s, got %s", type_name(key_of(typed)), type_name(k));
+                        ok = 0;
+                    }
+                    as_struct(gen, expr->args[i], value_of(typed));
+                    Type v = check_expr(gen, expr->args[i]);
+                    if (!fits(gen, line, value_of(typed), v)) ok = 0;
+                }
+                return ok ? typed : TYPE_ERROR;
+            }
             Type key = check_expr(gen, expr->keys[0]);
             Type value = check_expr(gen, expr->args[0]);
             int ok = key != TYPE_ERROR && value != TYPE_ERROR;
@@ -1702,6 +2206,16 @@ static Type check_expr(Gen *gen, const Expr *expr) {
 
         case EXPR_LIST: {
             if (expr->arg_count == 0) return TYPE_EMPTY_LIST;
+            Type typed = typed_list(expr);
+            if (typed != TYPE_ERROR) {
+                int ok = 1;
+                for (int i = 0; i < expr->arg_count; i++) {
+                    as_struct(gen, expr->args[i], elem_of(typed));
+                    Type item = check_expr(gen, expr->args[i]);
+                    if (!fits(gen, line, elem_of(typed), item)) ok = 0;
+                }
+                return ok ? typed : TYPE_ERROR;
+            }
             Type first = check_expr(gen, expr->args[0]);
             int ok = first != TYPE_ERROR;
             int folder = expr->has_name == 2;   /* eventos.evento(), one call per file of a folder */
@@ -1793,10 +2307,7 @@ static Type check_expr(Gen *gen, const Expr *expr) {
                     }
                 }
                 Type wanted = type_from_token(gen, field->type);
-                if (!assignable(wanted, given)) {
-                    error(gen, name.line, "expected %s but got %s", type_name(wanted), type_name(given));
-                    ok = 0;
-                }
+                if (!fits(gen, name.line, wanted, given)) ok = 0;
             }
 
             for (int f = 0; f < decl->field_count; f++) {
@@ -1855,6 +2366,17 @@ static void emit_place(Gen *gen, const Expr *expr) {
     }
 }
 
+/* The types that went into a box: jabu_any_str turns each of them into text. */
+static Type boxed_types[1024];
+static int boxed_type_count = 0;
+
+static void note_boxed(Type type) {
+    for (int i = 0; i < boxed_type_count; i++) {
+        if (boxed_types[i] == type) return;
+    }
+    if (boxed_type_count < 1024) boxed_types[boxed_type_count++] = type;
+}
+
 static void emit_value(Gen *gen, const Expr *expr, Type wanted) {
     if (gen->had_error) return;
     Type type = check_expr(gen, expr);
@@ -1875,6 +2397,14 @@ static void emit_value(Gen *gen, const Expr *expr, Type wanted) {
         fprintf(gen->out, " })");
         return;
     }
+    if (is_boxed(wanted) && !is_boxed(type)) {
+        /* 7 where int | str is expected: a box with the type's number and a copy of the value */
+        note_boxed(type);
+        fprintf(gen->out, "jabu_box_%d(", type);
+        emit_value(gen, expr, type);
+        fprintf(gen->out, ")");
+        return;
+    }
     if (type == TYPE_EMPTY_LIST || type == TYPE_EMPTY_MAP) {
         fprintf(gen->out, "((%s){ 0 })", c_type(wanted));
     } else if (is_place(expr) && needs_copy(type)) {
@@ -1888,7 +2418,9 @@ static void emit_value(Gen *gen, const Expr *expr, Type wanted) {
 
 static void emit_to_text(Gen *gen, const Expr *expr, Type type) {
     if (gen->had_error) return;
-    if (type == TYPE_INT) {
+    if (is_boxed(type)) {
+        fprintf(gen->out, "jabu_any_str(");
+    } else if (type == TYPE_INT) {
         fprintf(gen->out, "jabu_int_str(");
     } else if (type == TYPE_BOOL) {
         fprintf(gen->out, "jabu_bool_str(");
@@ -2104,6 +2636,11 @@ static void emit_c_text(FILE *out, const char *p, const char *end) {
 static void emit_expr(Gen *gen, const Expr *expr) {
     if (gen->had_error) return;
     switch (expr->kind) {
+        case EXPR_IS:
+            fprintf(gen->out, "((");
+            emit_expr(gen, expr->left);
+            fprintf(gen->out, ").tag == %d)", type_from_token(gen, expr->name));
+            break;
         case EXPR_INT:
             fprintf(gen->out, "INT64_C(%.*s)", expr->token.length, expr->token.start);
             break;
@@ -2576,7 +3113,12 @@ static void emit_stmt_inner(Gen *gen, const Stmt *stmt) {
                 }
             }
             if (!assignable(gen->return_type, type)) {
-                error(gen, stmt->line, "this function returns %s but got %s", type_name(gen->return_type), type_name(type));
+                Type inner = is_res(gen->return_type) ? ok_of(gen->return_type) : is_opt(gen->return_type) ? inner_of(gen->return_type) : gen->return_type;
+                if (is_choice(inner) || is_boxed(inner) || is_choice(gen->last_exact)) {
+                    fits(gen, stmt->line, gen->return_type, type);
+                } else {
+                    error(gen, stmt->line, "this function returns %s but got %s", type_name(gen->return_type), type_name(type));
+                }
             }
             indent(gen);
             if (stmt->value != NULL) {
@@ -2631,6 +3173,54 @@ static void emit_stmt_inner(Gen *gen, const Stmt *stmt) {
             Type type = check_expr(gen, stmt->value);
             if (type != TYPE_ERROR && type != TYPE_BOOL) {
                 error(gen, stmt->line, "'if' needs a bool but got %s%s", type_name(type), "");
+            }
+            const Expr *cond = stmt->value;
+            Local *boxed = cond->kind == EXPR_IS && cond->left->kind == EXPR_NAME ? find_local(gen, cond->left->token) : NULL;
+            if (type == TYPE_BOOL && boxed != NULL && is_boxed(boxed->type)) {
+                /* if x is int { ... }: inside, x is the int. With two options, in the else it is the other one. */
+                Token name = cond->left->token;
+                Type inside = type_from_token(gen, cond->name);
+                Type other = TYPE_ERROR;
+                if (is_union(boxed->type) && union_types[boxed->type - TYPE_UNION].count == 2) {
+                    const UnionType *u = &union_types[boxed->type - TYPE_UNION];
+                    other = u->members[0] == inside ? u->members[1] : u->members[0];
+                }
+                int id = gen->temp_count++;
+                indent(gen);
+                fprintf(gen->out, "{\n");
+                gen->depth++;
+                indent(gen);
+                fprintf(gen->out, "jabu_any const box_%d = v_%s;\n", id, text(name, 1));
+                indent(gen);
+                fprintf(gen->out, "if (box_%d.tag == %d) {\n", id, inside);
+                gen->depth++;
+                indent(gen);
+                fprintf(gen->out, "%s const v_%s = *(%s *)box_%d.p;\n", c_type(inside), text(name, 1), c_type(inside), id);
+                declare(gen, name, inside, 0);
+                gen->depth--;
+                emit_block(gen, &stmt->body);
+                drop_locals(gen, gen->depth + 1);
+                indent(gen);
+                fprintf(gen->out, "}");
+                if (stmt->has_else) {
+                    fprintf(gen->out, " else {\n");
+                    if (other != TYPE_ERROR) {
+                        gen->depth++;
+                        indent(gen);
+                        fprintf(gen->out, "%s const v_%s = *(%s *)box_%d.p;\n", c_type(other), text(name, 1), c_type(other), id);
+                        declare(gen, name, other, 0);
+                        gen->depth--;
+                    }
+                    emit_block(gen, &stmt->else_body);
+                    drop_locals(gen, gen->depth + 1);
+                    indent(gen);
+                    fprintf(gen->out, "}");
+                }
+                fprintf(gen->out, "\n");
+                gen->depth--;
+                indent(gen);
+                fprintf(gen->out, "}\n");
+                break;
             }
             indent(gen);
             fprintf(gen->out, "if (");
@@ -3021,8 +3611,11 @@ static int check_structs(Gen *gen) {
             if (wanted == TYPE_ERROR) ok = 0;
             const Expr *value = decl->fields[f].value;
             if (value != NULL && wanted != TYPE_ERROR) {
+                as_struct(gen, value, wanted);
                 Type given = check_expr(gen, value);
-                if (given != TYPE_ERROR && !assignable(wanted, given)) {
+                if (given != TYPE_ERROR && !assignable(wanted, given) && (is_choice(wanted) || is_boxed(wanted) || is_list(wanted))) {
+                    if (!fits(gen, decl->fields[f].name.line, wanted, given)) ok = 0;
+                } else if (given != TYPE_ERROR && !assignable(wanted, given)) {
                     char what[160];
                     snprintf(what, sizeof(what), "the default of '%.60s' should be %.60s", text(decl->fields[f].name, 0),
                              type_name(wanted));
@@ -3100,7 +3693,10 @@ static int emit_struct(Gen *gen, int index, int *state) {
 }
 
 static void write_text_of(Gen *gen, Type type, const char *value) {
-    if (type == TYPE_INT) {
+    type = choice_base(type);
+    if (is_boxed(type)) {
+        fprintf(gen->out, "jabu_any_text(%s, 1)", value);
+    } else if (type == TYPE_INT) {
         fprintf(gen->out, "jabu_int_str(%s)", value);
     } else if (type == TYPE_BOOL) {
         fprintf(gen->out, "jabu_bool_str(%s)", value);
@@ -3121,6 +3717,36 @@ static void write_copy_of(Gen *gen, Type type, const char *value) {
     } else {
         fprintf(gen->out, "%s", value);
     }
+}
+
+static int holds_no_pointers(Type type);
+
+static void emit_any_to_text(Gen *gen) {
+    for (int i = 0; i < boxed_type_count; i++) {
+        Type type = boxed_types[i];
+        fprintf(gen->out, "static jabu_any jabu_box_%d(%s v) {\n    void *p = jabu_gc_alloc%s(sizeof v);\n"
+                          "    memcpy(p, &v, sizeof v);\n    return (jabu_any){ %d, p };\n}\n",
+                type, c_type(type), holds_no_pointers(type) ? "_atomic" : "", type);
+    }
+    fprintf(gen->out, "static const char *jabu_any_text(jabu_any v, int quoted) {\n    switch (v.tag) {\n");
+    for (int i = 0; i < boxed_type_count; i++) {
+        Type type = boxed_types[i];
+        char value[200];
+        snprintf(value, sizeof(value), "(*(%s *)v.p)", c_type(type));
+        fprintf(gen->out, "        case %d: return ", type);
+        if (type == TYPE_STR) {
+            fprintf(gen->out, "quoted ? jabu_concat_n(3, \"\\\"\", %s, \"\\\"\") : %s", value, value);
+        } else if (is_fn(type) || is_res(type)) {
+            fprintf(gen->out, "\"<%s>\"", type_name(type));
+        } else if (type == TYPE_INT || type == TYPE_BOOL) {
+            write_text_of(gen, type, value);
+        } else {
+            fprintf(gen->out, "%s(%s)", text_func(type), value);
+        }
+        fprintf(gen->out, ";\n");
+    }
+    fprintf(gen->out, "    }\n    return \"?\";\n}\n\n"
+                      "static const char *jabu_any_str(jabu_any v) {\n    return jabu_any_text(v, 0);\n}\n\n");
 }
 
 static void emit_struct_to_text(Gen *gen, const StructDecl *decl) {
@@ -3168,12 +3794,13 @@ static void emit_struct_copy(Gen *gen, int index) {
 }
 
 static int list_has_equality(Type list) {
-    Type elem = elem_of(list);
+    Type elem = choice_base(elem_of(list));
     return elem == TYPE_INT || elem == TYPE_BOOL || elem == TYPE_STR;
 }
 
 /* Numbers and bools hold no pointers, so their memory is "atomic": never scanned by the collector. */
 static int holds_no_pointers(Type type) {
+    type = choice_base(type);
     return type == TYPE_INT || type == TYPE_BOOL;
 }
 
@@ -3601,7 +4228,16 @@ static void fill_anon_expr(Gen *gen, const Expr *expr, const FnDecl *owner) {
     if (expr->kind == EXPR_CALL && expr->left != NULL && expr->left->kind == EXPR_NAME) {
         const FnDecl *callee = find_fn(gen, expr->left->token);
         if (callee != NULL && callee->param_count == expr->arg_count) {
-            for (int i = 0; i < expr->arg_count; i++) fill_anon(gen, expr->args[i], callee->params[i].type);
+            for (int i = 0; i < expr->arg_count; i++) {
+                int slot = i;
+                if (expr->names != NULL && expr->names[i].length > 0) {
+                    slot = -1;
+                    for (int p = 0; p < callee->param_count; p++) {
+                        if (same_name(callee->params[p].name, expr->names[i])) slot = p;
+                    }
+                }
+                if (slot >= 0) fill_anon(gen, expr->args[i], callee->params[slot].type);
+            }
         }
     }
     if (expr->kind == EXPR_STRUCT && expr->names != NULL) {
@@ -3831,6 +4467,11 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
     }
 
     list_type_count = 0;
+    typed_list_count = 0;
+    union_type_count = 0;
+    choice_type_count = 0;
+    boxed_type_count = 0;
+    uses_box = 0;
     fn_type_count = 0;
     map_type_count = 0;
     opt_type_count = 0;
@@ -3912,6 +4553,12 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
         }
         fprintf(out, ");\n");
     }
+    if (uses_box) {
+        /* int | str and any: the number of the type inside, and a copy of the value */
+        fprintf(out, "typedef struct { int64_t tag; void *p; } jabu_any;\n"
+                     "static const char *jabu_any_str(jabu_any v);\n"
+                     "static const char *jabu_any_text(jabu_any v, int quoted);\n");
+    }
     fprintf(out, "\n");
 
     for (int i = 0; i < list_type_count; i++) {
@@ -3970,6 +4617,7 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
         emit_struct_copy(&gen, i);
     }
 
+    if (uses_box) emit_any_to_text(&gen);
     emit_functions(&gen);
 
     fprintf(out, "int main(int argc, char **argv) {\n    char jabu_stack_base;\n    jabu_gc_init(&jabu_stack_base);\n    jabu_argc = argc;\n    jabu_argv = argv;\n#ifdef _WIN32\n    SetConsoleOutputCP(65001);\n    SetConsoleCP(65001);\n#endif\n    f_main();\n    return 0;\n}\n");

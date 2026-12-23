@@ -64,6 +64,11 @@ static void print_expr(const Expr *expr) {
             print_expr(expr->left);
             printf("?");
             break;
+        case EXPR_IS:
+            printf("(");
+            print_expr(expr->left);
+            printf(" is %.*s)", expr->name.length, expr->name.start);
+            break;
         case EXPR_CATCH:
             printf("(catch ");
             print_expr(expr->left);

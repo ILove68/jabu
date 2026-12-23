@@ -76,6 +76,7 @@ static const char *kind_names[] = {
     [TOKEN_PERCENT] = "PERCENT",
     [TOKEN_QUESTION] = "QUESTION",
     [TOKEN_QUESTION_QUESTION] = "QUESTION_QUESTION",
+    [TOKEN_PIPE] = "PIPE",
     [TOKEN_EQUAL] = "EQUAL",
     [TOKEN_EQUAL_EQUAL] = "EQUAL_EQUAL",
     [TOKEN_BANG] = "BANG",
@@ -240,7 +241,7 @@ Token lexer_next(Lexer *lexer) {
         /* || and && are the same as or and and, for whoever comes from JS, C or Java */
         case '|':
             if (lexer->current[1] == '|') return make_token(lexer, TOKEN_OR, 2);
-            break;
+            return make_token(lexer, TOKEN_PIPE, 1);   /* int | str, "get" | "post" */
         case '&':
             if (lexer->current[1] == '&') return make_token(lexer, TOKEN_AND, 2);
             break;

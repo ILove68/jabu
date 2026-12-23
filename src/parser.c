@@ -109,6 +109,7 @@ static Stmt *new_stmt(Parser *parser, StmtKind kind) {
 }
 
 static Expr *parse_expr(Parser *parser);
+static Token parse_type(Parser *parser);
 
 static void add_part(Parser *parser, Expr *interp, int *capacity, Expr *part) {
     interp->args = grow(parser, interp->args, interp->arg_count, capacity, sizeof(Expr *));
@@ -394,10 +395,30 @@ static Expr *parse_call(Parser *parser) {
         call->left = expr;
         int capacity = 0;
         if (!check(parser, TOKEN_RPAREN)) {
+            int names_capacity = 0;
+            int named = 0;
             do {
+                /* test("x", value: 7): a value with the name of the parameter it goes to */
+                Token name = { TOKEN_IDENT, parser->current.start, 0, parser->current.line };
+                if (check(parser, TOKEN_IDENT)) {
+                    Lexer ahead = parser->lexer;
+                    if (lexer_next(&ahead).kind == TOKEN_COLON) {
+                        name = parser->current;
+                        advance(parser);
+                        advance(parser);
+                    }
+                }
+                if (name.length > 0) {
+                    named = 1;
+                } else if (named) {
+                    error_at(parser, parser->current, "values without a name go before the ones with a name");
+                }
                 call->args = grow(parser, call->args, call->arg_count, &capacity, sizeof(Expr *));
+                call->names = grow(parser, call->names, call->arg_count, &names_capacity, sizeof(Token));
+                call->names[call->arg_count] = name;
                 call->args[call->arg_count++] = parse_expr(parser);
             } while (match(parser, TOKEN_COMMA));
+            if (!named) call->names = NULL;
         }
         expect(parser, TOKEN_RPAREN, "expected ')' after arguments");
         expr = call;
@@ -438,11 +459,28 @@ static Expr *parse_term(Parser *parser) {
     return expr;
 }
 
+static int current_is(Parser *parser, const char *word) {
+    return parser->current.kind == TOKEN_IDENT && parser->current.length == (int)strlen(word) &&
+           memcmp(parser->current.start, word, strlen(word)) == 0;
+}
+
 static Expr *parse_comparison(Parser *parser) {
     Expr *expr = parse_term(parser);
-    while (match(parser, TOKEN_LESS) || match(parser, TOKEN_LESS_EQUAL) ||
-           match(parser, TOKEN_GREATER) || match(parser, TOKEN_GREATER_EQUAL)) {
-        expr = binary(parser, expr, parse_term);
+    for (;;) {
+        if (match(parser, TOKEN_LESS) || match(parser, TOKEN_LESS_EQUAL) ||
+            match(parser, TOKEN_GREATER) || match(parser, TOKEN_GREATER_EQUAL)) {
+            expr = binary(parser, expr, parse_term);
+        } else if (current_is(parser, "is")) {
+            /* value is int: what a value of int | str (or any) holds now */
+            advance(parser);
+            Expr *is = new_expr(parser, EXPR_IS, parser->previous);
+            is->left = expr;
+            is->name = parse_type(parser);
+            is->has_name = 1;
+            expr = is;
+        } else {
+            break;
+        }
     }
     return expr;
 }
@@ -518,8 +556,15 @@ static Token parse_type(Parser *parser) {
     if (match(parser, TOKEN_BANG)) {
         parse_base_type(parser);
     } else {
-        parse_base_type(parser);
-        match(parser, TOKEN_QUESTION);
+        /* int | str | bool, or the only values allowed: "get" | "post" */
+        do {
+            if (match(parser, TOKEN_MINUS)) {
+                expect(parser, TOKEN_INT, "expected a number after '-'");
+            } else if (!match(parser, TOKEN_STRING) && !match(parser, TOKEN_INT)) {
+                parse_base_type(parser);
+                match(parser, TOKEN_QUESTION);
+            }
+        } while (match(parser, TOKEN_PIPE));
         if (match(parser, TOKEN_BANG)) parse_base_type(parser);
     }
     Token end = parser->previous;
@@ -549,6 +594,15 @@ static Token parse_base_type(Parser *parser) {
         if (match(parser, TOKEN_COLON)) parse_type(parser);
         Token end = parser->previous;
         Token type = { TOKEN_IDENT, start.start, (int)(end.start + end.length - start.start), start.line };
+        return type;
+    }
+    if (match(parser, TOKEN_LPAREN)) {
+        /* (int | str)? */
+        Token open = parser->previous;
+        parse_type(parser);
+        expect(parser, TOKEN_RPAREN, "expected ')' after the type");
+        Token close = parser->previous;
+        Token type = { TOKEN_IDENT, open.start, (int)(close.start + close.length - open.start), open.line };
         return type;
     }
     if (match(parser, TOKEN_LBRACE)) {

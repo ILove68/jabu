@@ -1,0 +1,13 @@
+fn request(path: str, type: "get" | "post") {
+    print(path)
+}
+
+fn main() {
+    request("/", "put")
+    let qualquer = "get"
+    request("/", qualquer)
+    let n: 1 | 2 = 3
+    let misturado: "a" | int = "a"
+    let repetido: "a" | "a" = "a"
+    let lista: ["get" | "post"] = ["get", "delete"]
+}

@@ -677,6 +677,15 @@ static Token rename_type(const Module *module, Token type) {
     const char *end = type.start + type.length;
 
     while (p < end && length + 1 < sizeof(text)) {
+        if (*p == '"') {
+            /* "get" | "post": a fixed value, not a name */
+            do {
+                if (*p == '\\' && p + 1 < end && length + 1 < sizeof(text)) text[length++] = *p++;
+                text[length++] = *p++;
+            } while (p < end && *p != '"' && length + 1 < sizeof(text));
+            if (p < end && length + 1 < sizeof(text)) text[length++] = *p++;
+            continue;
+        }
         if (!is_name_char(*p) || (*p >= '0' && *p <= '9')) {
             text[length++] = *p++;
             continue;
@@ -694,7 +703,7 @@ static Token rename_type(const Module *module, Token type) {
             }
         }
         Token name = { TOKEN_IDENT, start, (int)(p - start), type.line };
-        int keyword = same(name, "fn", 2) || same(name, "int", 3) || same(name, "bool", 4) || same(name, "str", 3);
+        int keyword = same(name, "fn", 2) || same(name, "int", 3) || same(name, "bool", 4) || same(name, "str", 3) || same(name, "any", 3);
         Token renamed = keyword ? name : rename_type_name(module, name);
         if (renamed.start != name.start || renamed.length != name.length) changed = 1;
         if (length + (size_t)renamed.length >= sizeof(text)) break;

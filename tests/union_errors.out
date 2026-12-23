@@ -1,0 +1,7 @@
+tests/union_errors.jabu:2: error: this is int | str, so it is never bool
+tests/union_errors.jabu:5: error: math needs numbers, got int | str and int
+tests/union_errors.jabu:6: error: a value of int | str can't be compared with ==: check what it is with 'if x is int' first
+tests/union_errors.jabu:10: error: expected int | str but got bool
+tests/union_errors.jabu:12: error: 'is' works on values of a type with '|' or any, and this is int
+tests/union_errors.jabu:13: error: empty list has no type of its own here, so it can't go in any
+tests/union_errors.jabu:15: error: expected int but got int | str: check what it is with 'if x is ...' first
