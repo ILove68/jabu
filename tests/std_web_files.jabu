@@ -1,0 +1,63 @@
+import jabu/fs
+import jabu/image
+import jabu/web
+
+// "?v=123" changes with the file, so the test only shows that it is there
+fn show(html: web.Html) {
+    var out = html.code
+    if let at = out.index_of("?v=") {
+        let rest = out.slice(at + 3, out.length)
+        let end = rest.index_of("\"") ?? 0
+        let number = rest.slice(0, end).to_int() catch -1
+        out = out.slice(0, at) + "?v={number > 0}" + rest.slice(end, rest.length)
+    }
+    print(out)
+}
+
+fn bytes(path: str, values: [int]) {
+    fs.write_bytes(path, values) catch e { print(e) }
+}
+
+fn main() {
+    let ja_tinha = fs.exists("public")
+    fs.make_folder("public/teste-web") catch e { print(e) }
+    let desenho = image.new(40, 30, image.rgb(255, 0, 0)) catch e {
+        print(e)
+        return
+    }
+    desenho.save("public/teste-web/a.png") catch e { print(e) }
+    desenho.save("public/teste-web/a b.jpg") catch e { print(e) }
+    bytes("public/teste-web/a.gif", [71, 73, 70, 56, 57, 97, 44, 1, 200, 0])
+    // WebP 300x200, and a JPG 300x200 that the EXIF says is on its side
+    bytes("public/teste-web/a.webp", [82, 73, 70, 70, 0, 0, 0, 0, 87, 69, 66, 80, 86, 80, 56, 88, 10, 0, 0, 0, 0, 0, 0, 0, 43, 1, 0, 199, 0, 0])
+    bytes("public/teste-web/lado.jpg", [255, 216, 255, 225, 0, 34, 69, 120, 105, 102, 0, 0, 77, 77, 0, 42, 0, 0, 0, 8, 0, 1,
+        1, 18, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0, 255, 192, 0, 17, 8, 0, 200, 1, 44, 3])
+    bytes("public/teste-web/quebrada.jpg", [255, 216, 255, 225, 255])
+    fs.write("public/teste-web/a.css", "p \{\}") catch e { print(e) }
+
+    show(<web.Css href="/teste-web/a.css" />)
+    show(<web.Img src="/teste-web/a.png" alt="" />)
+    show(<web.Img src="/teste-web/a%20b.jpg" alt="Um <b>" class="foto" width={100} lazy />)
+    show(<web.Img src="/teste-web/a.gif" alt="gif" />)
+    show(<web.Img src="/teste-web/a.webp" alt="webp" />)
+    show(<web.Img src="/teste-web/lado.jpg" alt="em pé" />)
+    show(<web.Img src="/teste-web/quebrada.jpg" alt="quebrada" width={10} />)
+    show(<web.Img src="https://a.b/c.png" alt="fora" />)
+    show(<web.Img src="javascript:x" alt="mau" />)
+    show(<web.Img src="/../segredo.png" alt="fora da pasta" />)
+    show(<web.Css href="/teste-web/nao-existe.css" />)
+    show(<script src={web.asset("/teste-web/a.css")}></script>)
+    print(web.public().path + " " + web.public().folder)
+
+    let antes = web.asset("/teste-web/a.css")
+    fs.write("public/teste-web/a.css", "p \{ color: red \}") catch e { print(e) }
+    print(antes != web.asset("/teste-web/a.css"))
+
+    for nome in fs.list("public/teste-web") catch [] {
+        fs.remove("public/teste-web/{nome}") catch e { print(e) }
+    }
+    fs.remove("public/teste-web") catch e { print(e) }
+    if !ja_tinha {
+        fs.remove("public") catch e { print(e) }
+    }
+}

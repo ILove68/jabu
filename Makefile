@@ -14,8 +14,8 @@ TCC_URL := https://download.savannah.gnu.org/releases/tinycc/tcc-0.9.27-win64-bi
 
 all: build/jabu
 
-EMBEDDED := src/runtime_embedded.h src/std_embedded.h
-EMBED_FROM := $(wildcard src/runtime/*.c src/runtime/std/*.c src/std/*.jabu) tools/embed_runtime.py
+EMBEDDED := src/runtime_embedded.h src/std_embedded.h src/webjs_embedded.h
+EMBED_FROM := $(wildcard src/runtime/*.c src/runtime/std/*.c src/std/*.jabu src/web/*) tools/embed_runtime.py
 
 # The runtime and the std are written into the compiler, so it works with no extra files.
 $(EMBEDDED) &: $(EMBED_FROM)

@@ -8,6 +8,10 @@ fn Layout(titulo: str, children: web.Html) {
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <title>{titulo}</title>
+            <style>
+                body { max-width: 40rem; margin: 2rem auto; font: 1rem/1.6 system-ui, sans-serif; }
+                button { padding: 0.5rem 1rem; }
+            </style>
             {web.htmx()}
         </head>
         <body>
@@ -22,6 +26,29 @@ fn Contador(valor: int) {
     return <button hx-get="/contador?valor={valor + 1}" hx-swap="outerHTML">Cliques: {valor}</button>
 }
 
+// JavaScript: roda no navegador.
+js fn adicionar() {
+    if (nova.trim() !== "") tarefas.push(nova.trim())
+    nova = ""
+}
+
+// O <script server> roda no servidor. A lista já chega pronta e muda sem recarregar.
+fn Tarefas(tarefas: [str]) {
+    return <section>
+        <script server tarefas={tarefas}>
+            return { tarefas: tarefas.sort(), nova: "" }
+        </script>
+        <h2>{js: tarefas.length} tarefas</h2>
+        <form @submit.prevent="adicionar()">
+            <input :model="nova" placeholder="Nova tarefa">
+            <button :disabled="!nova.trim()">Adicionar</button>
+        </form>
+        <ul>
+            <li :for="tarefa, i in tarefas">{js: tarefa} <button @click="tarefas.splice(i, 1)">Feito</button></li>
+        </ul>
+    </section>
+}
+
 fn inicio(req: http.Request): http.Response {
     let nome = req.query.get("nome") ?? "mundo"
     let frutas = ["banana", "maçã", "jabuticaba"]
@@ -33,6 +60,7 @@ fn inicio(req: http.Request): http.Response {
             {/for}
         </ul>
         <Contador valor={0} />
+        <Tarefas tarefas={["regar as plantas", "comprar pão"]} />
     </Layout>
 }
 

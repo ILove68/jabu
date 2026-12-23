@@ -7,12 +7,26 @@ import os
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def js_lines(name):
+    """A file of src/web as the lines of a C string, where the C has JABU_JS(name). Without the comments and
+    the indentation, since client.js goes to the browser."""
+    for line in open(os.path.join(root, "src", "web", name), encoding="utf-8"):
+        line = line.strip()
+        if line.startswith("//@include "):
+            yield from js_lines(line.split()[1])
+        elif line and not line.startswith("//"):
+            escaped = line.replace("\\", "\\\\").replace('"', '\\"').replace("??", "?\\?")
+            yield f'"{escaped}\\n"'
+
+
 def source_lines(path):
     """The lines of a file, with each #include "vendor/..." replaced by that file (stb_image)."""
     with open(path, encoding="utf-8") as file:
         for line in file:
             line = line.rstrip("\r\n")
-            if line.startswith('#include "vendor/'):
+            if line.startswith("JABU_JS("):
+                yield from js_lines(line[len("JABU_JS("):-1])
+            elif line.startswith('#include "vendor/'):
                 yield from source_lines(os.path.join(os.path.dirname(path), line.split('"')[1]))
             else:
                 yield line
@@ -52,7 +66,10 @@ sources.append("static const StdSource std_sources[] = {")
 sources += [f'    {{ "{name}", std_{name}_source }},' for name in modules]
 sources += ["    { NULL, NULL }", "};", ""]
 
-for file_name, lines in (("runtime_embedded.h", runtime), ("std_embedded.h", sources)):
+# The engine of <script server>, compiled with QuickJS by webjs.c.
+engine = header + c_lines(os.path.join(root, "src", "web", "engine.c"), "js_engine_source")
+
+for file_name, lines in (("runtime_embedded.h", runtime), ("std_embedded.h", sources), ("webjs_embedded.h", engine)):
     with open(os.path.join(root, "src", file_name), "w", encoding="utf-8", newline="\n") as file:
         file.write("\n".join(lines))
 print("wrote src/runtime_embedded.h and src/std_embedded.h with std: " + ", ".join(modules))

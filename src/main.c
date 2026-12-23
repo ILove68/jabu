@@ -24,6 +24,7 @@
 #include "package.h"
 #include "system.h"
 #include "parser.h"
+#include "webjs.h"
 
 #ifndef JABU_VERSION
 #define JABU_VERSION "dev"
@@ -185,7 +186,9 @@ static int build(const Program *program, const char *path, int for_run, char *bi
     }
 
     char compiler[1024];
-    if (!choose_compiler(compiler, sizeof(compiler), for_run && !production())) {
+    int needs_js = webjs_used(program);
+    /* QuickJS is too big for tcc to be a good idea */
+    if (!choose_compiler(compiler, sizeof(compiler), for_run && !needs_js && !production())) {
 #ifdef _WIN32
         fprintf(stderr, "error: no C compiler found. Keep the 'tcc' folder next to jabu.exe, or install gcc\n");
 #elif defined(__APPLE__)
@@ -196,18 +199,34 @@ static int build(const Program *program, const char *path, int for_run, char *bi
         return 0;
     }
 
+    char js_object[1300] = "";
+    int keep_js = 0;
+    if (needs_js) {
+        /* Kept only in the user's own folder: in /tmp, someone else could leave a file with that name. */
+        char cache[1024];
+        const char *home = home_folder();
+        keep_js = cache_folder(cache, sizeof(cache)) && home != NULL && strncmp(cache, home, strlen(home)) == 0;
+        if (!webjs_object(compiler, cache, keep_js, (int)jabu_pid(), js_object, sizeof(js_object))) {
+            remove(c_path);
+            return 0;
+        }
+    }
+
+    /* the arguments end at the first NULL: the last ones are only for programs with JavaScript */
+    char *js = needs_js ? js_object : NULL;
 #ifdef _WIN32
     char *const cc[] = {
-        compiler, "-std=c11", "-O2", "-w", "-o", binary, c_path, NULL
+        compiler, "-std=c11", "-O2", "-w", "-o", binary, c_path, js, NULL
     };
 #else
     /* -ldl: std/ws loads OpenSSL with dlopen, which older Linux keeps in libdl */
     char *const cc[] = {
-        compiler, "-std=c11", "-O2", "-w", "-o", binary, c_path, "-ldl", NULL
+        compiler, "-std=c11", "-O2", "-w", "-o", binary, c_path, "-ldl", js, "-lm", "-lpthread", NULL
     };
 #endif
     int compiled = run_process(cc) == 0;
     remove(c_path);
+    if (needs_js && !keep_js) remove(js_object);
     if (!compiled) {
         fprintf(stderr, "error: the C compiler failed (%s)\n", compiler);
         return 0;

@@ -1,1 +1,1 @@
-tests/std_web_event_errors.jabu:5: error: 'onclick' is JavaScript, and a {value} in it isn't safe: put the value in a data- attribute and read it with this.dataset
+tests/std_web_event_errors.jabu:5: error: 'onclick' is JavaScript, so a Jabu {value} can't go in it: put the value in a data- attribute, or pass it to <script server>

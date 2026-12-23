@@ -1,0 +1,15 @@
+<link rel="stylesheet" href="/teste-web/a.css?v=true">
+<img src="/teste-web/a.png?v=true" alt="" width="40" height="30">
+<img src="/teste-web/a%20b.jpg?v=true" alt="Um &lt;b&gt;" width="100" height="75" class="foto" loading="lazy">
+<img src="/teste-web/a.gif?v=true" alt="gif" width="300" height="200">
+<img src="/teste-web/a.webp?v=true" alt="webp" width="300" height="200">
+<img src="/teste-web/lado.jpg?v=true" alt="em pé" width="200" height="300">
+<img src="/teste-web/quebrada.jpg?v=true" alt="quebrada" width="10">
+<img src="https://a.b/c.png" alt="fora">
+<img src="#" alt="mau">
+<img src="/../segredo.png" alt="fora da pasta">
+jabu/web: there is no public/teste-web/nao-existe.css
+<link rel="stylesheet" href="/teste-web/nao-existe.css">
+<script src="/teste-web/a.css?v=true"></script>
+/*file public
+true

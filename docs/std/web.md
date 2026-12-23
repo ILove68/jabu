@@ -49,7 +49,7 @@ fn main() {
 - Um atributo com `bool` aparece ou some: `disabled={false}` não escreve nada. Os `aria-` e `data-` escrevem `true` ou `false`.
 - Aspas duplas aceitam `{valor}` no meio. Aspas simples são texto puro, boas pra JSON: `hx-vals='{"a": 1}'`.
 - Em `onclick` e outros `on...` não entra valor, porque ali é JavaScript. Coloque num `data-` e leia com `this.dataset`.
-- O que está dentro de `<script>` e `<style>` é copiado sem mexer.
+- O que está dentro de `<script>` e `<style>` é copiado sem mexer. A exceção é o [`<script server>`](#javascript-reativo).
 - Pra escrever uma chave no texto, use `&#123;` e `&#125;`.
 
 Um valor que pode ser `none` ou dar erro precisa ser tratado antes, como no resto da Jabu.
@@ -142,6 +142,114 @@ fn main() {
 }
 ```
 
+## CSS e imagens
+
+Coloque os arquivos numa pasta `public/`, ao lado de onde o programa roda, e adicione a rota `web.public()`. O arquivo `public/estilo.css` fica em `/estilo.css`:
+
+```jabu
+import jabu/http
+import jabu/web
+
+fn inicio(req: http.Request): http.Response {
+    return <html>
+        <head><web.Css href="/estilo.css" /></head>
+        <body>
+            <web.Img src="/logo.png" alt="Logo do site" />
+            <web.Img src="/fotos/praia.jpg" alt="Praia" class="foto" width={400} lazy />
+        </body>
+    </html>
+}
+
+fn main() {
+    http.serve(8080, [http.get("/", inicio), web.public()]) catch e {
+        print(e)
+    }
+}
+```
+
+- **Mudou o arquivo, o navegador pega o novo.** O endereço sai com a versão dele, como `/estilo.css?v=81723`. Pra JavaScript e outros arquivos, use `web.asset`: `<script src={web.asset("/app.js")}></script>`.
+- **A página não pula quando a imagem chega.** O `web.Img` lê a largura e a altura de PNG, JPG, GIF e WebP. Com `width`, a altura acompanha a proporção. Se o seu CSS limita a largura, use `img { max-width: 100%; height: auto; }`.
+- O `alt` é obrigatório: é o texto pra quem não vê a imagem. Se ela é só decoração, use `alt=""`.
+- `lazy` só baixa a imagem quando ela está perto de aparecer na tela.
+- Se o arquivo não existe, a Jabu avisa no terminal.
+- Endereços de outros sites (`https://...`) também funcionam, sem versão nem tamanho.
+
+Pra pouco CSS, uma tag `<style>` na página resolve, e um estilo solto aceita valor: `style="color: {cor}"`. As tags normais `<img>` e `<link>` continuam valendo.
+
+## JavaScript reativo
+
+Coloque um `<script server>` como a primeira coisa dentro de um elemento. Esse JavaScript roda **no servidor**, recebe valores da Jabu e devolve um objeto: o estado. A página já sai com os valores prontos, e no navegador ela se atualiza sozinha quando o estado muda.
+
+```jabu
+import jabu/http
+import jabu/web
+
+struct Item {
+    nome: str
+    preco: int
+}
+
+// Roda no navegador, e enxerga o estado pelo nome
+js fn total() {
+    return itens.reduce((soma, item) => soma + item.preco, 0)
+}
+
+js fn tirar(i) {
+    itens.splice(i, 1)
+}
+
+fn Carrinho(itens: [Item]) {
+    return <section>
+        <script server itens={itens} limite={50}>
+            const ordenados = itens.sort((a, b) => a.preco - b.preco)
+            return { itens: ordenados, limite, nome: "" }
+        </script>
+
+        <input :model="nome" placeholder="Seu nome">
+        <p :if="nome">Oi, {js: nome}!</p>
+        <ul>
+            <li :for="item, i in itens">
+                {js: item.nome} <button @click="tirar(i)">Tirar</button>
+            </li>
+        </ul>
+        <strong :class="{caro: total() > limite}">Total: {js: total()}</strong>
+    </section>
+}
+
+fn inicio(req: http.Request): http.Response {
+    let itens = [Item { nome: "Café", preco: 20 }, Item { nome: "Pão", preco: 5 }]
+    return <html><body><Carrinho itens={itens} /></body></html>
+}
+
+fn main() {
+    http.serve(8080, [http.get("/", inicio)]) catch e {
+        print(e)
+    }
+}
+```
+
+| | O que faz |
+|---|---|
+| `<script server nome={valor}>` | roda no servidor. Os atributos viram variáveis do JavaScript: textos, números, bools, listas, mapas e structs |
+| `js fn nome(a) { ... }` | uma função em JavaScript, que roda no navegador. Vale pra todo o arquivo e pode usar `await` |
+| `{js: conta}` | mostra um valor, sempre escapado |
+| `@click="..."` | roda quando o evento acontece. Também `@submit.prevent`, `@keydown.enter` e `.stop`; o evento está em `$event` |
+| `:model="nome"` | liga um campo do formulário a um valor do estado, nos dois sentidos |
+| `:if="..."` | o elemento só existe quando é verdade |
+| `:for="item, i in itens"` | repete o elemento. Com `:if` junto, escolhe os itens |
+| `:class="{ativo: n > 1}"`, `:disabled="..."` | qualquer atributo, calculado |
+
+- **O que o script devolve vai pro navegador, e todo mundo pode ler.** Senhas e tokens podem entrar no script, mas não podem estar no `return`.
+- `{valor}` é Jabu, feito uma vez no servidor. `{js: valor}` muda com o estado.
+- As `js fn` usadas em `{js: ...}` também rodam no servidor, pra página já sair pronta. O que só existe no navegador (`window`, `fetch`) fica nas que são chamadas por `@click` e outros eventos.
+- `:` e `@` só funcionam dentro do elemento que tem o `<script server>`. Cada um tem o próprio estado.
+- O script do servidor não tem `await`, rede nem arquivos: busque os dados na Jabu e passe como atributo. Ele pode usar até 2 segundos e 64 MB.
+- Um erro no script aparece no terminal com o arquivo e a linha, e só aquele pedaço da página some.
+- Um `int` maior que 9007199254740991, como um id do Discord, chega como texto, porque o JavaScript perderia os últimos dígitos.
+- O navegador usa `new Function`: um cabeçalho `Content-Security-Policy` precisa permitir `'unsafe-eval'`.
+
+O motor é o [QuickJS](https://github.com/quickjs-ng/quickjs), que já vem na Jabu. Na primeira vez ele é compilado, o que demora alguns segundos, e fica guardado em `~/.jabu/cache`. Só os programas com `<script server>` levam ele junto.
+
 ## Formulários e cookies
 
 ```jabu
@@ -173,6 +281,10 @@ O `jabu/web` não tem proteção contra CSRF. O cookie sai com `HttpOnly` e `Sam
 | `web.url(endereco)` | o endereço, ou `#` se for perigoso |
 | `web.classes({"a": true})` | os nomes que são `true`, separados por espaço |
 | `web.htmx()` | a tag do script do [HTMX](https://htmx.org), pro `<head>` (baixado do unpkg.com) |
+| `web.public()` | a rota dos arquivos da pasta `public/` |
+| `<web.Css href="..." />` | a tag de um arquivo CSS |
+| `<web.Img src="..." alt="..." />` | uma imagem; `class`, `width` e `lazy` são opcionais |
+| `web.asset(endereco)` | o endereço de um arquivo de `public/` com a versão dele |
 | `web.page(status, html)` | resposta com esse status |
 | `web.form(req)` | os campos de um formulário `POST`, como mapa |
 | `web.cookie(req, nome)` | o valor de um cookie, ou `none` |

@@ -1,0 +1,68 @@
+import jabu/web
+import jabu/http
+
+struct Item {
+    nome: str
+    preco: int
+    nota: str?
+}
+
+js fn total() {
+    // brackets in text and regular expressions don't end the function: }
+    return itens.filter(i => !/[}/]/.test(i.nome)).reduce((soma, i) => soma + i.preco, 0)
+}
+
+js fn tirar(i) { itens.splice(i, 1) }
+
+js fn salvar() {
+    const resposta = await fetch("/salvar", { method: "POST", body: JSON.stringify(itens) })
+    ok = resposta.ok
+}
+
+fn Carrinho(itens: [Item], dono: str): web.Html {
+    return <section class="carrinho">
+        <script server itens={itens} dono={dono} max={3} aberto>
+            const caros = itens.filter(i => i.preco > 10 && i.nome !== "")
+            return { itens, dono, max, aberto, caros: caros.length, ok: false }
+        </script>
+        <h2>{dono} / {js: dono.toUpperCase()}</h2>
+        <ul>
+            <li :for="item, i in itens" :class="{caro: item.preco > 10}">
+                {js: item.nome} {js: item.nota ?? "-"}
+                <button @click="tirar(i)">x</button>
+            </li>
+        </ul>
+        <p :if="itens.length > max">muitos</p>
+        <p>Total: {js: total()} de {js: caros}</p>
+        <button @click="salvar()" :disabled="ok">Salvar</button>
+    </section>
+}
+
+fn Quebrado(): web.Html {
+    return <div>
+        <script server>
+            const a = 1
+            return { b: naoExiste + a }
+        </script>
+    </div>
+}
+
+fn Infinito(): web.Html {
+    return <div><script server>while (true) {}</script></div>
+}
+
+fn main() {
+    let itens = [
+        Item { nome: "Pão </script> \"é\"", preco: 5, nota: none },
+        Item { nome: "Café", preco: 20, nota: "bom" },
+    ]
+    print(Carrinho(itens, "Zé <b>").code)
+    let mapa = { "a": 1, "b\\\n": 2 }
+    print(<div><script server mapa={mapa} id={1234567890123456789}>return { mapa, id }</script>{js: mapa.a + id}</div>.code)
+    print(Quebrado().code)
+    print(Infinito().code)
+    let pagina = web.page(200, <html><body>{Carrinho(itens, "a")}</body></html>)
+    print(pagina.body.has("jabuJs"))
+    let sem = web.page(200, <html><body><p>{" data-js=\""}</p></body></html>)
+    print(sem.body.has("jabuJs"))
+}

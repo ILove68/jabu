@@ -1,0 +1,25 @@
+<section class="carrinho" data-js="{&quot;state&quot;:{&quot;itens&quot;:[{&quot;nome&quot;:&quot;Pão &lt;/script&gt; \&quot;é\&quot;&quot;,&quot;preco&quot;:5,&quot;nota&quot;:null},{&quot;nome&quot;:&quot;Café&quot;,&quot;preco&quot;:20,&quot;nota&quot;:&quot;bom&quot;}],&quot;dono&quot;:&quot;Zé &lt;b&gt;&quot;,&quot;max&quot;:3,&quot;aberto&quot;:true,&quot;caros&quot;:1,&quot;ok&quot;:false},&quot;functions&quot;:{&quot;total&quot;:&quot;function () {\n    // brackets in text and regular expressions don&#39;t end the function: }\n    return itens.filter(i =&gt; !/[}/]/.test(i.nome)).reduce((soma, i) =&gt; soma + i.preco, 0)\n}&quot;,&quot;tirar&quot;:&quot;function (i) { itens.splice(i, 1) }&quot;,&quot;salvar&quot;:&quot;async function () {\n    const resposta = await fetch(\&quot;/salvar\&quot;, { method: \&quot;POST\&quot;, body: JSON.stringify(itens) })\n    ok = resposta.ok\n}&quot;}}">
+<h2>Zé &lt;b&gt; / <span js-text="dono.toUpperCase()">ZÉ &lt;B&gt;</span></h2>
+<ul>
+<template js-for="item, i in itens"><li :class="{caro: item.preco &gt; 10}">
+<span js-text="item.nome"></span> <span js-text="item.nota ?? &quot;-&quot;"></span>
+<button @click="tirar(i)">x</button>
+</li></template><li :class="{caro: item.preco &gt; 10}" js-row>
+<span js-text="item.nome">Pão &lt;/script&gt; &quot;é&quot;</span> <span js-text="item.nota ?? &quot;-&quot;">-</span>
+<button @click="tirar(i)">x</button>
+</li><li :class="{caro: item.preco &gt; 10}" js-row class="caro">
+<span js-text="item.nome">Café</span> <span js-text="item.nota ?? &quot;-&quot;">bom</span>
+<button @click="tirar(i)">x</button>
+</li>
+</ul>
+<template js-if="itens.length &gt; max"><p>muitos</p></template>
+<p>Total: <span js-text="total()">20</span> de <span js-text="caros">1</span></p>
+<button @click="salvar()" :disabled="ok">Salvar</button>
+</section>
+<div data-js="{&quot;state&quot;:{&quot;mapa&quot;:{&quot;a&quot;:1,&quot;b\\\n&quot;:2},&quot;id&quot;:&quot;1234567890123456789&quot;},&quot;functions&quot;:{&quot;total&quot;:&quot;function () {\n    // brackets in text and regular expressions don&#39;t end the function: }\n    return itens.filter(i =&gt; !/[}/]/.test(i.nome)).reduce((soma, i) =&gt; soma + i.preco, 0)\n}&quot;,&quot;tirar&quot;:&quot;function (i) { itens.splice(i, 1) }&quot;,&quot;salvar&quot;:&quot;async function () {\n    const resposta = await fetch(\&quot;/salvar\&quot;, { method: \&quot;POST\&quot;, body: JSON.stringify(itens) })\n    ok = resposta.ok\n}&quot;}}"><span js-text="mapa.a + id">11234567890123456789</span></div>
+tests/std_web_js.jabu:45: error in the JavaScript: ReferenceError: naoExiste is not defined
+<!-- the JavaScript of this part failed: the error is in the terminal -->
+tests/std_web_js.jabu:51: error in the JavaScript: InternalError: interrupted
+<!-- the JavaScript of this part failed: the error is in the terminal -->
+true
+false

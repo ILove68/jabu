@@ -1,0 +1,18 @@
+// jabu/webjs: the JavaScript of jabu/web. The compiler calls it for <script server>, and only the
+// programs that have one bring QuickJS with them.
+
+import jabu/web
+
+extern fn island_raw(html: str, code: str, names: str, data: str, functions: str, file: str, line: int): str
+extern fn failed(): bool
+extern fn error_text(): str
+
+// The element with its script already run and its {js: values} filled in.
+pub fn island(html: web.Html, code: str, names: str, data: str, functions: str, file: str, line: int): web.Html {
+    let ready = island_raw(html.code, code, names, data, functions, file, line)
+    if failed() {
+        print(error_text())
+        return web.raw("<!-- the JavaScript of this part failed: the error is in the terminal -->")
+    }
+    return web.raw(ready)
+}

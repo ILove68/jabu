@@ -35,7 +35,8 @@ typedef enum {
     HTML_CONTENT,   /* <p>{value}</p> */
     HTML_ATTRIBUTE, /* class={value}: writes the whole attribute, or nothing when it is false */
     HTML_URL,       /* href={value}: the same, and the address is checked */
-    HTML_INSIDE     /* class="card {value}" */
+    HTML_INSIDE,    /* class="card {value}" */
+    HTML_JSON       /* <script server total={value}>: data for the JavaScript */
 } HtmlPlace;
 
 struct Expr {

@@ -13,6 +13,10 @@
 
 import jabu/http
 
+extern fn version_raw(path: str): int
+extern fn size_raw(path: str): str
+extern fn client_raw(): str
+
 // A piece of HTML. <p>...</p> in the code gives one.
 pub struct Html {
     code: str
@@ -72,6 +76,68 @@ pub fn htmx(): Html {
     return raw("<script src=\"https://unpkg.com/htmx.org@2.0.4\"></script>")
 }
 
+// CSS, images and other files, in the folder public/
+
+// The route that sends the files of public/: public/logo.png is /logo.png.
+pub fn public(): http.Route {
+    return http.static("/", "public")
+}
+
+// The file of public/ behind an address like "/logo.png", or "" when it isn't one.
+fn public_file(address: str): str {
+    let path = http.url_decode(address)
+    if !path.starts_with("/") or path.starts_with("//") or path.has("..") or path.has("\\") or path.has("?") or path.has("#") {
+        return ""
+    }
+    return "public" + path
+}
+
+// The address with the version of the file: "/estilo.css?v=81723". Browsers keep the files for an
+// hour, and this makes them get the new one as soon as it changes.
+pub fn asset(address: str): str {
+    let file = public_file(address)
+    if file == "" {
+        return address
+    }
+    let version = version_raw(file)
+    if version < 0 {
+        print("jabu/web: there is no {file}")
+        return address
+    }
+    return "{address}?v={version}"
+}
+
+// <web.Css href="/estilo.css" />, for the <head>
+pub fn Css(href: str): Html {
+    return raw("<link rel=\"stylesheet\" href=\"{escape(url(asset(href)))}\">")
+}
+
+// <web.Img src="/foto.jpg" alt="Minha foto" />: with the width and height of the file, so the page
+// doesn't jump when the image arrives. With only width, the height keeps the proportion.
+pub fn Img(src: str, alt: str, class: str?, width: int?, lazy: bool?): Html {
+    var tag = "<img src=\"{escape(url(asset(src)))}\" alt=\"{escape(alt)}\""
+    let file = public_file(src)
+    var size: [str] = []
+    if file != "" {
+        size = size_raw(file).split(" ")
+    }
+    if size.length == 2 {
+        let real_width = size[0].to_int() catch 1
+        let real_height = size[1].to_int() catch 1
+        let shown = width ?? real_width
+        tag = tag + " width=\"{shown}\" height=\"{(shown * real_height + real_width / 2) / real_width}\""
+    } else if let shown = width {
+        tag = tag + " width=\"{shown}\""
+    }
+    if let name = class {
+        tag = tag + " class=\"{escape(name)}\""
+    }
+    if lazy ?? false {
+        tag = tag + " loading=\"lazy\""
+    }
+    return raw(tag + ">")
+}
+
 // Responses
 
 // A page with this status. A handler can also just return the HTML, which is a 200.
@@ -79,6 +145,15 @@ pub fn page(status: int, content: Html): http.Response {
     var code = content.code
     if code.starts_with("<html") {
         code = "<!doctype html>" + code
+    }
+    if code.has(" data-js=\"") {
+        // a part with <script server>. In text the quotes are escaped, so this is never something a user wrote
+        let script = "<script>" + client_raw() + "</script>"
+        if let end = code.index_of("</body>") {
+            code = code.slice(0, end) + script + code.slice(end, code.length)
+        } else {
+            code = code + script
+        }
     }
     return http.html(status, code)
 }

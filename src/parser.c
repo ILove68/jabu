@@ -22,6 +22,12 @@ typedef struct {
     int can_hoist;      /* statements can go before the one being read: {if} and {for} in HTML need that */
     Block before;       /* those statements */
     int before_capacity;
+    char *js;               /* the "js fn" of the file, as src/web/server.js reads them */
+    int js_length;
+    int js_capacity;
+    Expr **js_users;        /* where they go: each <script server> of the file */
+    int js_user_count;
+    int js_user_capacity;
 } Parser;
 
 static void error_at(Parser *parser, Token token, const char *message) {
@@ -611,6 +617,89 @@ static Token html_keyword(Parser *parser) {
 
 static void html_nodes(Parser *parser, Html *html);
 
+/* JavaScript */
+
+/* 1 when a '/' at p starts a regular expression, and not a division: it depends on what comes before. */
+static int js_is_regex(const char *start, const char *p) {
+    while (p > start && isspace((unsigned char)p[-1])) p--;
+    if (p == start) return 1;
+    char c = p[-1];
+    if (strchr("(,=:[!&|?{};+-*%<>~^", c) != NULL) return 1;
+    return p - start >= 6 && memcmp(p - 6, "return", 6) == 0;
+}
+
+/* The end of the JavaScript that starts at p: where the bracket "close" that isn't part of it is.
+   Strings, comments and regular expressions may have brackets that don't count. NULL when it never ends. */
+static const char *js_end(const char *p, char close) {
+    const char *start = p;
+    int depth = 0;
+    for (; *p != '\0'; p++) {
+        char c = *p;
+        if (c == '"' || c == '\'') {
+            for (p++; *p != c; p++) {
+                if (*p == '\\') p++;
+                if (*p == '\0' || *p == '\n') return NULL;
+            }
+        } else if (c == '`') {
+            for (p++; *p != '`'; p++) {
+                if (*p == '\\') p++;
+                if (*p == '$' && p[1] == '{') {
+                    p = js_end(p + 2, '}');
+                    if (p == NULL) return NULL;
+                }
+                if (*p == '\0') return NULL;
+            }
+        } else if (c == '/' && p[1] == '/') {
+            while (p[1] != '\0' && p[1] != '\n') p++;
+        } else if (c == '/' && p[1] == '*') {
+            p = strstr(p + 2, "*/");
+            if (p == NULL) return NULL;
+            p++;
+        } else if (c == '/' && js_is_regex(start, p)) {
+            int in_class = 0;
+            for (p++; *p != '/' || in_class; p++) {
+                if (*p == '[') in_class = 1;
+                if (*p == ']') in_class = 0;
+                if (*p == '\\') p++;
+                if (*p == '\0' || *p == '\n') return NULL;
+            }
+        } else if (depth == 0 && c == close) {
+            return p;
+        } else if (c == '(' || c == '[' || c == '{') {
+            depth++;
+        } else if (c == ')' || c == ']' || c == '}') {
+            if (depth-- == 0) return NULL;
+        }
+    }
+    return NULL;
+}
+
+/* Moves the lexer to p, counting the lines. */
+static void html_go(Parser *parser, const char *p) {
+    while (parser->lexer.current < p) html_next(parser);
+}
+
+/* {js: total * 2}: a value the browser keeps up to date */
+static void html_js_value(Parser *parser, Html *html) {
+    int line = parser->lexer.line;
+    html_go(parser, parser->lexer.current + 4);
+    const char *end = js_end(parser->lexer.current, '}');
+    if (end == NULL) {
+        html_error(parser, line, "this {js: ...} is missing its '}'%.*s", html_token(parser, ""));
+        return;
+    }
+    html_write(parser, html, "<span js-text=\"", 15);
+    while (isspace((unsigned char)*parser->lexer.current)) html_next(parser);
+    while (parser->lexer.current < end) {
+        char c = html_next(parser);
+        const char *escaped = c == '"' ? "&quot;" : c == '&' ? "&amp;" : c == '<' ? "&lt;" : c == '>' ? "&gt;" : NULL;
+        if (escaped != NULL) html_write(parser, html, escaped, (int)strlen(escaped));
+        else html_char(parser, html, c);
+    }
+    html_next(parser);
+    html_write(parser, html, "\"></span>", 9);
+}
+
 /* The HTML inside {if} or {for}, as the body of the statement. */
 static Block html_body(Parser *parser, Token list) {
     Html html = html_start(parser);
@@ -729,7 +818,8 @@ static int html_only_text(const Html *text) {
 
 /* One attribute of a normal element, written in html. */
 static void html_attribute(Parser *parser, Html *html, Token name) {
-    int is_event = name.length > 2 && name.start[0] == 'o' && name.start[1] == 'n';
+    /* onclick="...", and the :class="..." and @click="..." of the parts with <script server> */
+    int is_event = (name.length > 2 && name.start[0] == 'o' && name.start[1] == 'n') || name.start[0] == ':' || name.start[0] == '@';
     if (*parser->lexer.current != '=') {
         html_char(parser, html, ' ');
         html_write(parser, html, name.start, name.length);
@@ -741,7 +831,7 @@ static void html_attribute(Parser *parser, Html *html, Token name) {
 
     if (c == '{') {
         if (is_event) {
-            html_error(parser, name.line, "'%.*s' is JavaScript, and a {value} in it isn't safe: put the value in a data- attribute and read it with this.dataset", name);
+            html_error(parser, name.line, "'%.*s' is JavaScript, so a Jabu {value} can't go in it: put the value in a data- attribute, or pass it to <script server>", name);
             return;
         }
         html_next(parser);
@@ -878,6 +968,184 @@ static void html_component(Parser *parser, Html *html, Token tag) {
     html_part(parser, html, html_value(parser, call, HTML_CONTENT, tag), NULL);
 }
 
+/* Whether <script server> comes next: it must be the first thing inside the element. */
+static int html_server_next(Parser *parser) {
+    const char *p = parser->lexer.current;
+    for (;;) {
+        while (isspace((unsigned char)*p)) p++;
+        if (strncmp(p, "<!--", 4) != 0) break;
+        p = strstr(p, "-->");
+        if (p == NULL) return 0;
+        p += 3;
+    }
+    if (strncmp(p, "<script", 7) != 0 || !isspace((unsigned char)p[7])) return 0;
+    p += 7;
+    while (isspace((unsigned char)*p)) p++;
+    return strncmp(p, "server", 6) == 0 && !html_name_char(p[6]);
+}
+
+static Expr *html_line(Parser *parser, int line) {
+    char *digits = arena_alloc(parser->arena, 16);
+    snprintf(digits, 16, "%d", line);
+    Token token = { TOKEN_INT, digits, (int)strlen(digits), line };
+    return new_expr(parser, EXPR_INT, token);
+}
+
+/* A text for a string of the program, with what a Jabu string needs escaped. */
+static Expr *html_escaped(Parser *parser, const char *text, int length) {
+    Html escaped = html_start(parser);
+    html_write(parser, &escaped, text, length);
+    return html_string(parser, escaped.text != NULL ? escaped.text : "", escaped.text_length);
+}
+
+/* <script server total={x}> return { total } </script>: the arguments of webjs.island, except the HTML. */
+static Expr *html_server(Parser *parser, Html *html) {
+    while (html_at(parser, "<script") == 0) {
+        if (html_at(parser, "<!--")) html_go(parser, strstr(parser->lexer.current, "-->") + 3);
+        else html_next(parser);
+    }
+    html_next(parser);
+    Token tag = html_name(parser);
+    html_space(parser);
+    html_name(parser);   /* server */
+
+    Expr *data = new_expr(parser, EXPR_INTERP, tag);
+    int capacity = 0;
+    Html names = html_start(parser);
+    int end;
+    while ((end = html_tag_end(parser, tag)) == 0) {
+        Token name = html_name(parser);
+        for (int i = 0; i < name.length; i++) {
+            char c = name.start[i];
+            if (!isalnum((unsigned char)c) && c != '_') {
+                html_error(parser, name.line, "'%.*s' can't be a name in JavaScript: use letters, numbers and _", name);
+                return NULL;
+            }
+        }
+        Expr *value;
+        if (*parser->lexer.current != '=') {
+            Token yes = { TOKEN_TRUE, "true", 4, name.line };
+            value = new_expr(parser, EXPR_BOOL, yes);
+        } else {
+            html_next(parser);
+            html_space(parser);
+            char c = *parser->lexer.current;
+            if (c == '{') {
+                html_next(parser);
+                value = html_code(parser, html);
+            } else if (c == '"' || c == '\'') {
+                Html text = html_quoted(parser, name, 0, html);
+                int last;
+                value = html_text(parser, &text, 0, &last);
+            } else {
+                html_error(parser, name.line, "the value of '%.*s' needs quotes or {}", name);
+                return NULL;
+            }
+        }
+        Html key = html_start(parser);
+        html_write(parser, &key, names.text_length == 0 ? "{\"" : ",\"", 2);
+        html_write(parser, &key, name.start, name.length);
+        html_write(parser, &key, "\":", 2);
+        add_part(parser, data, &capacity, html_string(parser, key.text, key.text_length));
+        add_part(parser, data, &capacity, html_value(parser, value, HTML_JSON, name));
+        if (names.text_length > 0) html_char(parser, &names, ',');
+        html_write(parser, &names, name.start, name.length);
+    }
+    add_part(parser, data, &capacity, html_escaped(parser, names.text_length == 0 ? "{}" : "}", names.text_length == 0 ? 2 : 1));
+
+    int line = parser->lexer.line;
+    const char *start = parser->lexer.current;
+    const char *close = end == 1 ? strstr(start, "</script") : NULL;
+    if (close == NULL) {
+        html_error(parser, tag.line, "this <%.*s server> is never closed", tag);
+        return NULL;
+    }
+    html_go(parser, close);
+    html_close(parser, tag);
+
+    Token webjs = html_token(parser, "std.webjs.island");
+    webjs.line = tag.line;
+    Expr *call = new_expr(parser, EXPR_CALL, webjs);
+    call->left = new_expr(parser, EXPR_NAME, webjs);
+    call->arg_count = 7;
+    call->args = arena_alloc(parser->arena, sizeof(Expr *) * 7);
+    call->args[1] = html_escaped(parser, start, (int)(close - start));
+    call->args[2] = html_string(parser, names.text != NULL ? names.text : "", names.text_length);
+    call->args[3] = data;
+    call->args[4] = html_string(parser, "", 0);   /* the js fn, known at the end of the file */
+    call->args[5] = html_escaped(parser, parser->path, (int)strlen(parser->path));
+    call->args[6] = html_line(parser, line);
+    parser->js_users = grow(parser, parser->js_users, parser->js_user_count, &parser->js_user_capacity, sizeof(Expr *));
+    parser->js_users[parser->js_user_count++] = call->args[4];
+    return call;
+}
+
+/* js fn nome(a, b) { ... }: a function in JavaScript, that runs in the browser. With the lexer after "js fn". */
+static void parse_js_fn(Parser *parser) {
+    int line = parser->current.line;
+    if (!parser->web) {
+        html_error(parser, line, "'js fn' needs 'import jabu/web' at the top of the file%.*s", html_token(parser, ""));
+        return;
+    }
+    if (!check(parser, TOKEN_IDENT)) {
+        error_at(parser, parser->current, "expected a function name after 'js fn'");
+        return;
+    }
+    Token name = parser->current;
+    const char *open = parser->lexer.current;
+    while (isspace((unsigned char)*open)) open++;
+    const char *close = *open == '(' ? js_end(open + 1, ')') : NULL;
+    const char *body = close != NULL ? close + 1 : NULL;
+    while (body != NULL && isspace((unsigned char)*body)) body++;
+    const char *end = body != NULL && *body == '{' ? js_end(body + 1, '}') : NULL;
+    if (end == NULL) {
+        html_error(parser, line, "the function '%.*s' is not finished: js fn name(a, b) { JavaScript }", name);
+        return;
+    }
+
+    Html record = html_start(parser);
+    char at[32];
+    snprintf(at, sizeof(at), "%d\x1f", line);
+    html_write(parser, &record, at, (int)strlen(at));
+    html_write(parser, &record, name.start, name.length);
+    html_write(parser, &record, "\x1f" "function ", 10);
+    html_write(parser, &record, open, (int)(end + 1 - open));
+    html_write(parser, &record, "\x1e", 1);
+    for (int i = 0; i < record.text_length; i++) {
+        parser->js = grow(parser, parser->js, parser->js_length, &parser->js_capacity, 1);
+        parser->js[parser->js_length++] = record.text[i];
+    }
+    html_go(parser, end + 1);
+    advance(parser);
+}
+
+/* At the end of the file, when every js fn is known. */
+static void finish_js(Parser *parser, Program *program, int *import_capacity) {
+    if (parser->js_user_count == 0) return;
+    for (int i = 0; i < parser->js_user_count; i++) {
+        parser->js_users[i]->token.start = parser->js != NULL ? parser->js : "";
+        parser->js_users[i]->token.length = parser->js_length;
+    }
+    program->imports = grow(parser, program->imports, program->import_count, import_capacity, sizeof(Import));
+    Import *import = &program->imports[program->import_count++];
+    memset(import, 0, sizeof(*import));
+    import->path = html_token(parser, "jabu/webjs");
+    import->name = html_token(parser, "__webjs");
+}
+
+/* The pieces of one Html at the end of another. */
+static void html_append(Parser *parser, Html *html, Html *more) {
+    html_part(parser, more, NULL, NULL);
+    for (int i = 0; i < more->count; i++) {
+        Expr *expr = more->parts[i].expr;
+        if (expr != NULL && expr->kind == EXPR_STRING && expr->is_piece) {
+            for (int b = 0; b < expr->token.length; b++) html_byte(parser, html, expr->token.start[b]);
+        } else {
+            html_part(parser, html, expr, more->parts[i].stmt);
+        }
+    }
+}
+
 /* <p>...</p>, <Card />, <>...</>, <!doctype html> or a comment, with the lexer at the '<'. */
 static void html_element(Parser *parser, Html *html) {
     int line = parser->lexer.line;
@@ -915,11 +1183,37 @@ static void html_element(Parser *parser, Html *html) {
         return;
     }
 
-    html_char(parser, html, '<');
-    html_write(parser, html, tag.start, tag.length);
+    Html own = html_start(parser);
+    html_char(parser, &own, '<');
+    html_write(parser, &own, tag.start, tag.length);
     int end;
-    while ((end = html_tag_end(parser, tag)) == 0) html_attribute(parser, html, html_name(parser));
-    html_char(parser, html, '>');
+    while ((end = html_tag_end(parser, tag)) == 0) {
+        Token name = html_name(parser);
+        if (token_text(tag, "script") && token_text(name, "server")) {
+            html_error(parser, name.line, "<script server> must be the first thing inside an element like <div>%.*s", html_token(parser, ""));
+            return;
+        }
+        html_attribute(parser, &own, name);
+    }
+    html_char(parser, &own, '>');
+
+    if (end == 1 && !html_is_void(tag) && html_server_next(parser)) {
+        /* the whole element goes to webjs.island, which gives it back with the values */
+        HtmlHoist saved = html_hoist(parser);
+        Expr *call = html_server(parser, &own);
+        if (call != NULL) {
+            html_nodes(parser, &own);
+            html_close(parser, tag);
+            html_write(parser, &own, "</", 2);
+            html_write(parser, &own, tag.start, tag.length);
+            html_char(parser, &own, '>');
+            call->args[0] = html_finish(parser, &own, tag.line);
+        }
+        html_hoist_end(parser, saved, html);
+        if (call != NULL) html_part(parser, html, html_value(parser, call, HTML_CONTENT, tag), NULL);
+        return;
+    }
+    html_append(parser, html, &own);
     if (html_is_void(tag)) return;
 
     if (end == 1) {
@@ -949,6 +1243,11 @@ static void html_nodes(Parser *parser, Html *html) {
         if (c == '<') {
             html_element(parser, html);
         } else if (c == '{') {
+            if (html_at(parser, "{js:")) {
+                html->has_content = 1;
+                html_js_value(parser, html);
+                continue;
+            }
             Token word = html_keyword(parser);
             int line = parser->lexer.line;
             if (word.length > 0 && !token_text(word, "if") && !token_text(word, "for")) return;
@@ -1608,6 +1907,11 @@ static void parse_fn_rest(Parser *parser, FnDecl *fn) {
     fn->body = parse_block(parser);
 }
 
+static int html_js_fn_next(Parser *parser) {
+    Lexer peek = parser->lexer;
+    return lexer_next(&peek).kind == TOKEN_FN;
+}
+
 int parse_program(const char *source, const char *path, Arena *arena, Program *program) {
     Parser parser;
     memset(&parser, 0, sizeof(parser));
@@ -1635,7 +1939,11 @@ int parse_program(const char *source, const char *path, Arena *arena, Program *p
         if (is_extern && !check(&parser, TOKEN_FN)) {
             error_at(&parser, parser.current, "expected 'fn' after 'extern'");
         }
-        if (match(&parser, TOKEN_FN)) {
+        if (!is_pub && !is_extern && check(&parser, TOKEN_IDENT) && token_text(parser.current, "js") && html_js_fn_next(&parser)) {
+            advance(&parser);
+            advance(&parser);
+            parse_js_fn(&parser);
+        } else if (match(&parser, TOKEN_FN)) {
             program->fns = grow(&parser, program->fns, program->fn_count, &capacity, sizeof(FnDecl));
             program->fns[program->fn_count].is_pub = is_pub;
             program->fns[program->fn_count].is_extern = is_extern;
@@ -1662,6 +1970,8 @@ int parse_program(const char *source, const char *path, Arena *arena, Program *p
         }
         parser.panic = 0;
     }
+
+    finish_js(&parser, program, &import_capacity);
 
     /* the fn(...) { } written inside the code join the functions of the file */
     for (int i = 0; i < parser.anon_count; i++) {

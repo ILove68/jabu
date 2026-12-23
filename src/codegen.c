@@ -1492,6 +1492,21 @@ static int is_html(Type type) {
     return is_struct(type) && token_is(struct_of(type)->name, "std.web.Html");
 }
 
+/* Whether a value of this type can be JSON. */
+static int json_type(Gen *gen, Type type, int depth) {
+    if (type == TYPE_INT || type == TYPE_BOOL || type == TYPE_STR || type == TYPE_EMPTY_LIST || type == TYPE_EMPTY_MAP) return 1;
+    if (is_opt(type)) return json_type(gen, inner_of(type), depth);
+    if (is_list(type)) return json_type(gen, elem_of(type), depth);
+    if (is_map(type)) return json_type(gen, value_of(type), depth);
+    if (!is_struct(type)) return 0;
+    if (depth > 16) return 1;   /* a struct with a list of itself: the other fields were already seen */
+    const StructDecl *decl = struct_of(type);
+    for (int i = 0; i < decl->field_count; i++) {
+        if (!json_type(gen, type_from_token(gen, decl->fields[i].type), depth + 1)) return 0;
+    }
+    return 1;
+}
+
 static int is_html_list(Type type) {
     return is_list(type) && is_html(elem_of(type));
 }
@@ -1839,6 +1854,11 @@ static Type check_expr(Gen *gen, const Expr *expr) {
         case EXPR_HTML: {
             Type type = check_expr(gen, expr->left);
             if (type == TYPE_ERROR) return TYPE_ERROR;
+            if (expr->html == HTML_JSON) {
+                if (json_type(gen, type, 0)) return TYPE_STR;
+                error(gen, line, "%s can't go to JavaScript: only text, numbers, bools, lists, maps and structs of those%s", type_name(type), "");
+                return TYPE_ERROR;
+            }
             if (type == TYPE_VOID) {
                 error(gen, line, "this has no value to put in the HTML%s%s", "", "");
             } else if (is_res(type)) {
@@ -1932,11 +1952,28 @@ static void emit_to_text(Gen *gen, const Expr *expr, Type type) {
     fprintf(gen->out, ")");
 }
 
+static const char *json_name(Type type) {
+    if (type == TYPE_INT) return "int";
+    if (type == TYPE_BOOL) return "bool";
+    if (type == TYPE_STR) return "str";
+    return c_type(type);
+}
+
 /* A {value} inside HTML. What is already HTML goes as it is, and everything else is escaped. */
 static void emit_html(Gen *gen, const Expr *expr) {
     Type type = check_expr(gen, expr->left);
     if (gen->had_error) return;
     const Token name = expr->name;
+    if (expr->html == HTML_JSON) {
+        if (type == TYPE_EMPTY_LIST || type == TYPE_EMPTY_MAP) {
+            fprintf(gen->out, type == TYPE_EMPTY_LIST ? "\"[]\"" : "\"{}\"");
+            return;
+        }
+        fprintf(gen->out, "jsontext_%s(", json_name(type));
+        emit_expr(gen, expr->left);
+        fprintf(gen->out, ")");
+        return;
+    }
     if (is_html(type)) {
         fprintf(gen->out, "(");
         emit_expr(gen, expr->left);
@@ -3821,6 +3858,74 @@ static void check_public_types(Gen *gen, const char *main_path) {
     }
 }
 
+/* json_T(json, v) writes a value of type T, for <script server>. */
+static void emit_json_call(Gen *gen, Type type, const char *value) {
+    if (!json_type(gen, type, 0)) fprintf(gen->out, "jabu_json_raw(json, \"null\");");
+    else if (is_html(type)) fprintf(gen->out, "jabu_json_str(json, (%s).m_code);", value);
+    else fprintf(gen->out, "%s_%s(json, %s);", type < TYPE_STRUCT ? "jabu_json" : "json", json_name(type), value);
+}
+
+static void emit_json_text(Gen *gen, const char *c, const char *name, const char *prefix) {
+    fprintf(gen->out, "static const char *jsontext_%s(%s v) {\n    JabuJson json = { 0 };\n    %s_%s(&json, v);\n    return jabu_json_end(&json);\n}\n",
+            name, c, prefix, name);
+}
+
+static void emit_json(Gen *gen) {
+    FILE *out = gen->out;
+    int counts[] = { gen->program->struct_count, list_type_count, map_type_count, opt_type_count };
+    int starts[] = { TYPE_STRUCT, TYPE_LIST, TYPE_MAP, TYPE_OPT };
+    for (int k = 0; k < 4; k++) {
+        for (int i = 0; i < counts[k]; i++) {
+            Type type = starts[k] + i;
+            if (json_type(gen, type, 0)) fprintf(out, "static void json_%s(JabuJson *json, %s v);\n", c_type(type), c_type(type));
+        }
+    }
+    for (int k = 0; k < 4; k++) {
+        for (int i = 0; i < counts[k]; i++) {
+            Type type = starts[k] + i;
+            if (!json_type(gen, type, 0)) continue;
+            fprintf(out, "static void json_%s(JabuJson *json, %s v) {\n", c_type(type), c_type(type));
+            if (is_struct(type)) {
+                const StructDecl *decl = struct_of(type);
+                if (is_html(type)) {
+                    fprintf(out, "    jabu_json_str(json, v.m_code);\n");
+                } else {
+                    fprintf(out, "    (void)v;\n    jabu_json_raw(json, \"{\");\n");
+                    for (int f = 0; f < decl->field_count; f++) {
+                        char value[160];
+                        snprintf(value, sizeof(value), "v.m_%.100s", text(decl->fields[f].name, 1));
+                        fprintf(out, "    jabu_json_raw(json, \"%s\\\"%s\\\":\");\n    ", f > 0 ? "," : "", text(decl->fields[f].name, 0));
+                        emit_json_call(gen, type_from_token(gen, decl->fields[f].type), value);
+                        fprintf(out, "\n");
+                    }
+                    fprintf(out, "    jabu_json_raw(json, \"}\");\n");
+                }
+            } else if (is_opt(type)) {
+                fprintf(out, "    if (!v.has) { jabu_json_raw(json, \"null\"); return; }\n    ");
+                emit_json_call(gen, inner_of(type), "v.value");
+                fprintf(out, "\n");
+            } else {
+                int map = is_map(type);
+                fprintf(out, "    jabu_json_raw(json, \"%s\");\n    for (int64_t i = 0; i < v.length; i++) {\n"
+                             "        if (i > 0) jabu_json_raw(json, \",\");\n        ", map ? "{" : "[");
+                if (map && key_of(type) == TYPE_INT) {
+                    fprintf(out, "jabu_json_str(json, jabu_int_str(v.keys[i])); jabu_json_raw(json, \":\");\n        ");
+                } else if (map) {
+                    fprintf(out, "jabu_json_str(json, v.keys[i]); jabu_json_raw(json, \":\");\n        ");
+                }
+                emit_json_call(gen, map ? value_of(type) : elem_of(type), map ? "v.values[i]" : "v.items[i]");
+                fprintf(out, "\n    }\n    jabu_json_raw(json, \"%s\");\n", map ? "}" : "]");
+            }
+            fprintf(out, "}\n");
+            emit_json_text(gen, c_type(type), c_type(type), "json");
+        }
+    }
+    emit_json_text(gen, "int64_t", "int", "jabu_json");
+    emit_json_text(gen, "bool", "bool", "jabu_json");
+    emit_json_text(gen, "const char *", "str", "jabu_json");
+    fprintf(out, "\n");
+}
+
 int codegen_c(const Program *program, const char *path, FILE *out) {
     Gen gen;
     memset(&gen, 0, sizeof(gen));
@@ -3998,6 +4103,11 @@ int codegen_c(const Program *program, const char *path, FILE *out) {
     for (int i = 0; i < program->struct_count; i++) {
         emit_struct_to_text(&gen, &program->structs[i]);
         emit_struct_copy(&gen, i);
+    }
+
+    static const char island[] = "std.webjs.island_raw";
+    for (int i = 0; i < program->fn_count; i++) {
+        if (token_is(program->fns[i].name, island)) emit_json(&gen);
     }
 
     emit_functions(&gen);

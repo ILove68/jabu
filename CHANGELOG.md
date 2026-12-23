@@ -8,6 +8,8 @@ Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add th
 ### Added
 
 - `jabu/web`: HTML inside the code. In a file that imports it, `return <h1>Olá, {nome}!</h1>` works in a normal `.jabu` file, with `{if}`, `{else}`, `{for}`, fragments and components (`<Card titulo="Oi">...</Card>` calls `fn Card(titulo: str, children: web.Html)`, checked when compiling). HTML has its own type, `web.Html`, so every other `{value}` is escaped, addresses like `javascript:` are refused in links, and `disabled={false}` writes nothing. A function that gives an `http.Response` can return HTML directly. Also `web.page`, `web.form`, `web.cookie`, `web.with_cookie`, `web.classes` and `web.htmx`. Inspired by JabuX.
+- CSS and images in `jabu/web`: `web.public()` serves the `public/` folder, `<web.Css href="/estilo.css" />` and `web.asset` add the version of the file to the address, so a change shows up right away, and `<web.Img src="/foto.jpg" alt="..." />` writes the width and height of PNG, JPG, GIF and WebP files.
+- Reactive JavaScript in `jabu/web`. `<script server itens={itens}>` inside an element runs on the server, with values from Jabu, and what it returns is the state of that part of the page. `{js: total()}`, `:if`, `:for`, `:model`, `:class` and `@click` use the state: the page arrives with the values already in it, and changes in the browser when the state does. `js fn nome() { ... }` is a function in JavaScript that runs in the browser. The engine is QuickJS-ng 0.18.0 (MIT), built into the compiler: it is compiled the first time and kept in `~/.jabu/cache`, and only programs with a `<script server>` include it.
 
 ## 1.12.0
 
