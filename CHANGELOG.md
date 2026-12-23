@@ -18,6 +18,7 @@ Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add th
 - The garbage collector no longer scans text, bytes and lists or maps of numbers and bools, which hold no pointers. Collections are faster, and the first one comes at 1 MB instead of 4 MB, so small programs use less memory.
 - Numbers turn into text without `snprintf`, which was most of the time of code like `"item{i}"`.
 - Copying a list of numbers, bools or text is one `memcpy`.
+- The compiler stays small: stb_image goes in without the formats and comments Jabu doesn't use, and the runtime is stored in bigger pieces. With `jabu/image` inside, it went from 556 KB to 693 KB.
 - In the benchmark, the map test went from 119 ms and 7.1 MB to 92 ms and 3.8 MB, and the primes test from 91 ms and 34 MB to 65 ms and 11 MB (it now makes its list with `repeat`, like the other languages do).
 
 ### Fixed

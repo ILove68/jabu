@@ -7,22 +7,64 @@ import os
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def without_comments(text):
+    """C code without its comments, blank lines and indentation. Strings and chars stay as they are.
+    Used for the code in vendor/ (stb_image), whose long comments would only make the compiler bigger."""
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c in "\"'":
+            j = i + 1
+            while j < n and text[j] != c:
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i:j + 1])
+            i = j + 1
+        elif text.startswith("//", i):
+            while i < n and text[i] != "\n":
+                i += 1
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            out.append(" ")
+            i = n if end < 0 else end + 2
+        else:
+            out.append(c)
+            i += 1
+    lines = []
+    for line in "".join(out).split("\n"):
+        line = line.strip()
+        if line:
+            lines.append(line)
+    return lines
+
+
 def source_lines(path):
     """The lines of a file, with each #include "vendor/..." replaced by that file (stb_image)."""
     with open(path, encoding="utf-8") as file:
         for line in file:
             line = line.rstrip("\r\n")
             if line.startswith('#include "vendor/'):
-                yield from source_lines(os.path.join(os.path.dirname(path), line.split('"')[1]))
+                vendor = os.path.join(os.path.dirname(path), line.split('"')[1])
+                with open(vendor, encoding="utf-8") as code:
+                    yield from without_comments(code.read())
             else:
                 yield line
 
 
-def c_lines(path, name):
+def c_lines(path, name, group=False):
+    """The file as a C array of strings. With group, the lines go together in pieces of about 2 KB
+    (adjacent literals, which C joins into one string): far fewer pointers in the compiler, and
+    every pointer costs a relocation too. Only for C code, where nobody counts the lines."""
     lines = [f"static const char *{name}[] = {{"]
+    size = 0
     for line in source_lines(path):
         escaped = line.replace("\\", "\\\\").replace('"', '\\"').replace("??", "?\\?")
+        if group and size > 0 and size + len(escaped) < 2000:
+            lines[-1] = lines[-1][:-1]   # no comma: this literal joins the one before
+        else:
+            size = 0
         lines.append(f'    "{escaped}\\n",')
+        size += len(escaped) + 2
     lines += ["    NULL", "};", ""]
     return lines
 
@@ -32,12 +74,12 @@ modules = sorted(os.path.splitext(os.path.basename(p))[0] for p in glob.glob(os.
 
 # The runtime, written into every program by codegen.c.
 runtime = list(header)
-runtime += c_lines(os.path.join(root, "src", "runtime", "gc.c"), "gc_runtime")
-runtime += c_lines(os.path.join(root, "src", "runtime", "text.c"), "text_runtime")
-runtime += c_lines(os.path.join(root, "src", "runtime", "std", "core.c"), "std_core_runtime")
+runtime += c_lines(os.path.join(root, "src", "runtime", "gc.c"), "gc_runtime", group=True)
+runtime += c_lines(os.path.join(root, "src", "runtime", "text.c"), "text_runtime", group=True)
+runtime += c_lines(os.path.join(root, "src", "runtime", "std", "core.c"), "std_core_runtime", group=True)
 with_c = [m for m in modules if os.path.exists(os.path.join(root, "src", "runtime", "std", m + ".c"))]
 for name in with_c:
-    runtime += c_lines(os.path.join(root, "src", "runtime", "std", name + ".c"), f"std_{name}_runtime")
+    runtime += c_lines(os.path.join(root, "src", "runtime", "std", name + ".c"), f"std_{name}_runtime", group=True)
 runtime.append("typedef struct {\n    const char *name;\n    const char **lines;\n} StdRuntime;\n")
 runtime.append("static const StdRuntime std_runtimes[] = {")
 runtime += [f'    {{ "{name}", std_{name}_runtime }},' for name in with_c]
