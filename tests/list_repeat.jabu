@@ -1,0 +1,21 @@
+struct Item {
+    nome: str
+}
+
+fn main() {
+    print([false].repeat(3))
+    print([1, 2].repeat(3))
+    print(["a"].repeat(0).length)
+    var grade = [[0].repeat(2)].repeat(2)
+    grade[0][1] = 5
+    print(grade)
+    var itens = [Item { nome: "x" }].repeat(2)
+    itens[0].nome = "y"
+    print("{itens[0].nome} {itens[1].nome}")
+    let grande = [7].repeat(1000000)
+    print("{grande.length} {grande[999999]}")
+    var copia = grande
+    copia[0] = 1
+    print("{grande[0]} {copia[0]}")
+    print(-9223372036854775807 - 1)
+}

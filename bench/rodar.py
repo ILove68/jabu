@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bench da Jabu: roda os mesmos programas em Jabu, C, Go, Node e Python.
+"""Bench da Jabu: roda os mesmos programas em Jabu, C, Go, Node, Bun (normal e compilado) e Python.
 
     python3 bench/rodar.py            # roda tudo
     python3 bench/rodar.py fib mapa   # só alguns testes
@@ -60,6 +60,8 @@ def linguagens():
         lista.append(("Node", versao(["node", "--version"]), "js", "node"))
     if shutil.which("bun"):
         lista.append(("Bun", versao(["bun", "--version"]), "js", "bun"))
+        # o mesmo JavaScript num executável só, com bun build --compile
+        lista.append(("Bun compilado", versao(["bun", "--version"]), "js", "build"))
     if shutil.which("python3"):
         lista.append(("Python", versao(["python3", "--version"]), "py", "python3"))
     return jabu, lista
@@ -78,6 +80,8 @@ def preparar(jabu, teste, ext):
         shutil.copy(os.path.join(pasta, "build", teste), saida)
     elif ext == "c":
         subprocess.run(["gcc", "-O2", "-o", saida, fonte], check=True)
+    elif ext == "js":
+        subprocess.run(["bun", "build", "--compile", fonte, "--outfile", saida], check=True, capture_output=True)
     elif ext == "go":
         subprocess.run(["go", "build", "-o", saida, fonte], check=True,
                        env={**os.environ, "GO111MODULE": "off"})

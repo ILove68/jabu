@@ -9,10 +9,20 @@ Jabu follows [Semantic Versioning](https://semver.org): 1.x versions only add th
 
 - `jabu/image` opens PNG, JPG, BMP, GIF, TGA and PNM, and saves PNG, JPG and BMP. `image.load(path)` gives an `Image` with `width` and `height`; `pixel(x, y)` and `set(x, y, color)` read and paint pixels, `pixels()` gives every color, and `fit`, `resize`, `crop`, `copy` and `average` work on the whole image. Colors are `image.Color` (`r`, `g`, `b`, `a`), with `image.rgb`, `image.from_hex` and `color.hex()`. Decoding and encoding come from stb_image (public domain), only in programs that import `jabu/image`.
 - `fs.read_bytes(path)` and `fs.write_bytes(path, bytes)` read and write files that are not text, as lists of numbers from 0 to 255.
+- `list.repeat(n)` makes a new list with the items repeated n times, at its full size at once: `[false].repeat(1000)`.
+
+### Faster
+
+- Arithmetic checks overflow with the processor's own flag (gcc and clang), and the error paths are kept out of the fast code.
+- The garbage collector no longer scans text, bytes and lists or maps of numbers and bools, which hold no pointers. Collections are faster, and the first one comes at 1 MB instead of 4 MB, so small programs use less memory.
+- Numbers turn into text without `snprintf`, which was most of the time of code like `"item{i}"`.
+- Copying a list of numbers, bools or text is one `memcpy`.
+- In the benchmark, the map test went from 119 ms and 7.1 MB to 92 ms and 3.8 MB, and the primes test from 91 ms and 34 MB to 65 ms and 11 MB (it now makes its list with `repeat`, like the other languages do).
 
 ### Fixed
 
 - Installing and `jabu update` no longer use the GitHub API to find the latest version, so they don't fail with "API rate limit exceeded" when many people share one IP. They follow the redirect of `github.com/jabulang/jabu/releases/latest` instead, and use the API only if that fails. `jabu version` does the same.
+- The benchmark adds Bun compiled (`bun build --compile`) and shows every language in the same order.
 
 ## 1.11.0
 

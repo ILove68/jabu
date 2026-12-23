@@ -12,6 +12,9 @@
  *   on stay alive.
  * - Small objects (up to 2 KB) live in 64 KB spans of objects of one size. Bigger objects get
  *   a span of their own, and go back to the system when they are no longer used.
+ * - Text, bytes and lists of numbers or bools hold no pointers. They are allocated "atomic"
+ *   (jabu_gc_alloc_atomic): kept alive like the rest, but never scanned, which makes collections
+ *   faster and keeps a number that looks like an address from holding memory by accident.
  *
  * Edit this file, not gc_runtime.h: `make runtime` turns it into the C strings codegen.c writes.
  */
@@ -33,7 +36,7 @@ typedef struct {
     size_t length;
     uint32_t size;       /* object size; for a big object, its whole length */
     uint32_t count;      /* objects in the span */
-    uint8_t *state;      /* per object: bit 0 = in use, bit 1 = marked */
+    uint8_t *state;      /* per object: bit 0 = in use, bit 1 = marked, bit 2 = holds no pointers */
     int big;
 } JabuSpan;
 
@@ -43,7 +46,7 @@ static size_t jabu_span_capacity = 0;
 static void *jabu_free_list[JABU_CLASSES];
 static size_t jabu_allocated = 0;      /* bytes given out since the last collection */
 static size_t jabu_live = 0;           /* bytes alive after the last collection */
-static size_t jabu_next_collection = 4 * 1024 * 1024;
+static size_t jabu_next_collection = 1024 * 1024;
 static char *jabu_stack_base = NULL;
 static void **jabu_mark_stack = NULL;
 static size_t jabu_mark_count = 0;
@@ -61,7 +64,8 @@ static void *jabu_system_alloc(size_t size) {
 }
 
 static int jabu_class_of(size_t size) {
-    for (int c = 0; c < JABU_CLASSES; c++) {
+    if (size <= 64) return size <= 16 ? 0 : (int)((size - 1) / 16);   /* 16, 32, 48, 64 */
+    for (int c = 4; c < JABU_CLASSES; c++) {
         if (size <= jabu_class_size[c]) return c;
     }
     return -1;
@@ -138,6 +142,7 @@ static void jabu_scan(const char *start, const char *end) {
         long index = jabu_object_of(span, candidate);
         if (index < 0 || (span->state[index] & 2)) continue;
         span->state[index] |= 2;
+        if (span->state[index] & 4) continue;   /* atomic: nothing inside to follow */
         jabu_push_mark(span->start + (size_t)index * (span->big ? 0 : span->size));
     }
 }
@@ -168,7 +173,7 @@ static void jabu_sweep(void) {
         JabuSpan *span = &jabu_spans[s];
         if (span->big) {
             if (span->state[0] & 2) {
-                span->state[0] = 1;
+                span->state[0] &= (uint8_t)~2;
                 jabu_live += span->length;
                 jabu_spans[kept++] = *span;
             } else {
@@ -181,7 +186,7 @@ static void jabu_sweep(void) {
         for (uint32_t i = 0; i < span->count; i++) {
             char *object = span->start + (size_t)i * span->size;
             if (span->state[i] & 2) {
-                span->state[i] = 1;
+                span->state[i] &= (uint8_t)~2;
                 jabu_live += span->size;
             } else {
                 span->state[i] = 0;
@@ -201,21 +206,29 @@ static void jabu_collect(void) {
     jabu_sweep();
     jabu_allocated = 0;
     /* Like Go's GOGC=100: the next collection when the heap has doubled. */
-    jabu_next_collection = jabu_live > 4 * 1024 * 1024 ? jabu_live : 4 * 1024 * 1024;
+    jabu_next_collection = jabu_live > 1024 * 1024 ? jabu_live : 1024 * 1024;
     jabu_collecting = 0;
 }
 
-static void *jabu_gc_alloc(size_t size) {
+/* The span the last small object came from: objects popped one after the other from a free
+   list are almost always neighbours, so this saves a binary search on most allocations. */
+static JabuSpan *jabu_last_span = NULL;
+
+static void *jabu_gc_alloc_flags(size_t size, uint8_t flags) {
     if (size == 0) size = 1;
-    if (jabu_allocated >= jabu_next_collection) jabu_collect();
+    if (jabu_allocated >= jabu_next_collection) {
+        jabu_collect();
+        jabu_last_span = NULL;
+    }
 
     int c = jabu_class_of(size);
     if (c < 0) {
         char *memory = jabu_system_alloc(size);
         memset(memory, 0, size);
         JabuSpan *span = jabu_add_span(memory, size, (uint32_t)(size > UINT32_MAX ? UINT32_MAX : size), 1, 1);
-        span->state[0] = 1;
+        span->state[0] = (uint8_t)(1 | flags);
         jabu_allocated += size;
+        jabu_last_span = NULL;
         return memory;
     }
 
@@ -224,6 +237,7 @@ static void *jabu_gc_alloc(size_t size) {
         uint32_t count = JABU_SPAN_SIZE / object_size;
         char *memory = jabu_system_alloc((size_t)count * object_size);
         jabu_add_span(memory, (size_t)count * object_size, object_size, count, 0);
+        jabu_last_span = NULL;
         for (uint32_t i = count; i > 0; i--) {
             char *object = memory + (size_t)(i - 1) * object_size;
             *(void **)object = jabu_free_list[c];
@@ -233,19 +247,48 @@ static void *jabu_gc_alloc(size_t size) {
 
     char *object = jabu_free_list[c];
     jabu_free_list[c] = *(void **)object;
-    JabuSpan *span = jabu_find_span(object);
-    span->state[(size_t)(object - span->start) / span->size] = 1;
+    JabuSpan *span = jabu_last_span;
+    if (span == NULL || object < span->start || object >= span->start + span->length) {
+        span = jabu_find_span(object);
+        jabu_last_span = span;
+    }
+    span->state[(size_t)(object - span->start) / span->size] = (uint8_t)(1 | flags);
     memset(object, 0, jabu_class_size[c]);
     jabu_allocated += jabu_class_size[c];
     return object;
 }
 
-static void *jabu_gc_realloc(void *old, size_t size) {
-    void *memory = jabu_gc_alloc(size);
+static void *jabu_gc_alloc(size_t size) {
+    return jabu_gc_alloc_flags(size, 0);
+}
+
+/* For memory that holds no pointers: text, bytes, lists of numbers. */
+static void *jabu_gc_alloc_atomic(size_t size) {
+    return jabu_gc_alloc_flags(size, 4);
+}
+
+static void *jabu_gc_realloc_flags(void *old, size_t size, uint8_t flags) {
+    size_t old_size = 0;
     if (old != NULL) {
         JabuSpan *span = jabu_find_span(old);
-        size_t old_size = span == NULL ? 0 : span->big ? span->length : span->size;
-        memcpy(memory, old, old_size < size ? old_size : size);
+        if (span != NULL) {
+            old_size = span->big ? span->length : span->size;
+            long index = jabu_object_of(span, old);
+            if (index >= 0) flags = (uint8_t)(span->state[index] & 4);   /* keeps what the old one was */
+        }
+    }
+    char *memory = jabu_gc_alloc_flags(size, flags);
+    if (old != NULL) {
+        size_t kept = old_size < size ? old_size : size;
+        memcpy(memory, old, kept);
     }
     return memory;
+}
+
+static void *jabu_gc_realloc(void *old, size_t size) {
+    return jabu_gc_realloc_flags(old, size, 0);
+}
+
+static void *jabu_gc_realloc_atomic(void *old, size_t size) {
+    return jabu_gc_realloc_flags(old, size, 4);
 }

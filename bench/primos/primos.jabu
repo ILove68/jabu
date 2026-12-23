@@ -1,9 +1,7 @@
 fn main() {
     let limite = 10000000
-    var composto: [bool] = []
-    for i in 0 to limite {
-        composto.add(false)
-    }
+    // uma lista de limite + 1 falsos, criada de uma vez, como o make do Go e o [False] * n do Python
+    var composto = [false].repeat(limite + 1)
     var total = 0
     var i = 2
     while i <= limite {

@@ -933,7 +933,7 @@ static const char *str_fields[] = { "length", "bytes" };
 static const char *str_methods[] = { "upper", "lower", "trim", "has", "starts_with", "ends_with", "replace",
                                      "slice", "repeat", "split", "chars", "index_of", "to_int" };
 #define STR_METHOD_COUNT 13
-static const char *list_methods[] = { "add", "remove", "has", "clear", "join" };
+static const char *list_methods[] = { "add", "remove", "has", "clear", "join", "repeat" };
 static const char *map_methods[] = { "has", "remove", "clear", "keys", "values", "get" };
 
 static int is_one_of(Token name, const char **list, int count) {
@@ -1071,7 +1071,7 @@ static Type check_method(Gen *gen, const Expr *expr) {
             error(gen, name.line, "'%s' is not a function, use it without ()%s", text(name, 0), "");
             return TYPE_ERROR;
         }
-        if (!is_one_of(name, list_methods, 5)) {
+        if (!is_one_of(name, list_methods, 6)) {
             no_member(gen, object, name);
             return TYPE_ERROR;
         }
@@ -1090,6 +1090,11 @@ static Type check_method(Gen *gen, const Expr *expr) {
             }
             expect_type(gen, name.line, TYPE_STR, arg);
             return TYPE_STR;
+        }
+
+        if (token_is(name, "repeat")) {
+            expect_type(gen, name.line, TYPE_INT, arg);
+            return object;
         }
 
         if (token_is(name, "has")) {
@@ -1964,6 +1969,14 @@ static void emit_call(Gen *gen, const Expr *expr) {
             fprintf(gen->out, ")");
             return;
         }
+        if (token_is(name, "repeat")) {
+            fprintf(gen->out, "%s(", list_name(list_type, "repeat_"));
+            emit_expr(gen, list);
+            fprintf(gen->out, ", ");
+            emit_expr(gen, expr->args[0]);
+            fprintf(gen->out, ")");
+            return;
+        }
         if (token_is(name, "has")) {
             fprintf(gen->out, "%s(", list_name(list_type, "has_"));
             emit_expr(gen, list);
@@ -2826,12 +2839,26 @@ static const char *runtime[] = {
     "#endif\n",
     "#include <string.h>\n",
     "\n",
-    "static inline void jabu_panic(const char *message) {\n",
+    "/* gcc and clang: errors go out of the fast path, and overflow is checked with the CPU's flag. */\n",
+    "#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)\n",
+    "#define JABU_COLD __attribute__((noreturn, cold, noinline))\n",
+    "#define JABU_UNLIKELY(x) __builtin_expect(!!(x), 0)\n",
+    "#define JABU_OVERFLOW_BUILTINS 1\n",
+    "#else\n",
+    "#define JABU_COLD\n",
+    "#define JABU_UNLIKELY(x) (x)\n",
+    "#endif\n",
+    "JABU_COLD static void jabu_panic(const char *message) {\n",
     "    fflush(stdout);\n",
     "    fprintf(stderr, \"panic: %s\\n\", message);\n",
     "    exit(101);\n",
     "}\n",
-    "static inline void jabu_overflow(void) { jabu_panic(\"number too big (overflow)\"); }\n",
+    "JABU_COLD static void jabu_overflow(void) { jabu_panic(\"number too big (overflow)\"); }\n",
+    "#ifdef JABU_OVERFLOW_BUILTINS\n",
+    "static inline int64_t jabu_add(int64_t a, int64_t b) { int64_t r; if (JABU_UNLIKELY(__builtin_add_overflow(a, b, &r))) jabu_overflow(); return r; }\n",
+    "static inline int64_t jabu_sub(int64_t a, int64_t b) { int64_t r; if (JABU_UNLIKELY(__builtin_sub_overflow(a, b, &r))) jabu_overflow(); return r; }\n",
+    "static inline int64_t jabu_mul(int64_t a, int64_t b) { int64_t r; if (JABU_UNLIKELY(__builtin_mul_overflow(a, b, &r))) jabu_overflow(); return r; }\n",
+    "#else\n",
     "static inline int64_t jabu_add(int64_t a, int64_t b) {\n",
     "    if ((b > 0 && a > INT64_MAX - b) || (b < 0 && a < INT64_MIN - b)) jabu_overflow();\n",
     "    return a + b;\n",
@@ -2849,14 +2876,16 @@ static const char *runtime[] = {
     "    }\n",
     "    return a * b;\n",
     "}\n",
+    "#endif\n",
     "static inline int64_t jabu_mod(int64_t a, int64_t b) { if (b == 0) jabu_panic(\"division by zero\"); if (b == -1) return 0; return a % b; }\n",
     "static inline int64_t jabu_div(int64_t a, int64_t b) { if (b == 0) jabu_panic(\"division by zero\"); if (a == INT64_MIN && b == -1) jabu_panic(\"number too big (overflow)\"); return a / b; }\n",
+    "JABU_COLD static void jabu_index_error(int64_t i, int64_t length) {\n"
+    "    char message[96];\n"
+    "    snprintf(message, sizeof(message), \"index %lld is outside the list (length %lld)\", (long long)i, (long long)length);\n"
+    "    jabu_panic(message);\n"
+    "}\n"
     "static inline void jabu_check_index(int64_t i, int64_t length) {\n"
-    "    if (i < 0 || i >= length) {\n"
-    "        char message[96];\n"
-    "        snprintf(message, sizeof(message), \"index %lld is outside the list (length %lld)\", (long long)i, (long long)length);\n"
-    "        jabu_panic(message);\n"
-    "    }\n"
+    "    if (JABU_UNLIKELY((uint64_t)i >= (uint64_t)length)) jabu_index_error(i, length);\n"
     "}\n",
     "static inline int64_t jabu_neg(int64_t a) { if (a == INT64_MIN) jabu_panic(\"number too big (overflow)\"); return -a; }\n",
     "static inline void jabu_write_int(int64_t v) { printf(\"%lld\", (long long)v); }\n",
@@ -2866,7 +2895,7 @@ static const char *runtime[] = {
     "static inline void jabu_print_bool(bool v) { jabu_write_bool(v); putchar('\\n'); }\n",
     "static inline void jabu_print_str(const char *v) { jabu_write_str(v); putchar('\\n'); }\n",
     "@gc\n",
-    "static inline char *jabu_alloc(size_t size) { return jabu_gc_alloc(size); }\n",
+    "static inline char *jabu_alloc(size_t size) { return jabu_gc_alloc_atomic(size); }\n",
     "static inline const char *jabu_concat_n(int count, ...) {\n",
     "    va_list args, again;\n",
     "    va_start(args, count);\n",
@@ -2884,7 +2913,19 @@ static const char *runtime[] = {
     "static inline const char *jabu_concat(const char *a, const char *b) { return jabu_concat_n(2, a, b); }\n",
     "static inline uint64_t jabu_hash_str(const char *s) { uint64_t h = 1469598103934665603ULL; while (*s) { h ^= (unsigned char)*s++; h *= 1099511628211ULL; } return h; }\n",
     "static inline uint64_t jabu_hash_int(int64_t v) { uint64_t x = (uint64_t)v; x ^= x >> 33; x *= 0xff51afd7ed558ccdULL; x ^= x >> 33; return x; }\n",
-    "static inline const char *jabu_int_str(int64_t v) { char *s = jabu_alloc(24); snprintf(s, 24, \"%lld\", (long long)v); return s; }\n",
+    "/* A number as text, written by hand: snprintf was most of the time of code like \"item{i}\". */\n",
+    "static inline const char *jabu_int_str(int64_t v) {\n",
+    "    char digits[24];\n",
+    "    int n = 0;\n",
+    "    uint64_t u = v < 0 ? (uint64_t)0 - (uint64_t)v : (uint64_t)v;\n",
+    "    do { digits[n++] = (char)('0' + u % 10); u /= 10; } while (u != 0);\n",
+    "    char *s = jabu_alloc((size_t)n + (v < 0) + 1);\n",
+    "    char *p = s;\n",
+    "    if (v < 0) *p++ = '-';\n",
+    "    while (n > 0) *p++ = digits[--n];\n",
+    "    *p = '\\0';\n",
+    "    return s;\n",
+    "}\n",
     "static inline const char *jabu_bool_str(bool v) { return v ? \"true\" : \"false\"; }\n",
     "static inline const char *jabu_input(const char *prompt) {\n",
     "    fputs(prompt, stdout);\n",
@@ -3131,6 +3172,11 @@ static int list_has_equality(Type list) {
     return elem == TYPE_INT || elem == TYPE_BOOL || elem == TYPE_STR;
 }
 
+/* Numbers and bools hold no pointers, so their memory is "atomic": never scanned by the collector. */
+static int holds_no_pointers(Type type) {
+    return type == TYPE_INT || type == TYPE_BOOL;
+}
+
 static void emit_list_prototypes(Gen *gen, Type list) {
     char l[64];
     char e[160];
@@ -3144,6 +3190,7 @@ static void emit_list_prototypes(Gen *gen, Type list) {
     fprintf(out, "static void %s(%s *list);\n", list_name(list, "clear_"), l);
     fprintf(out, "static %s %s(%s list, %s value);\n", l, list_name(list, "with_"), l, e);
     fprintf(out, "static %s %s(%s list);\n", l, list_name(list, "copy_"), l);
+    fprintf(out, "static %s %s(%s list, int64_t times);\n", l, list_name(list, "repeat_"), l);
     fprintf(out, "static const char *%s(%s list);\n", list_name(list, "str_"), l);
     if (list_has_equality(list)) {
         fprintf(out, "static bool %s(%s list, %s value);\n", list_name(list, "has_"), l, e);
@@ -3161,7 +3208,8 @@ static void emit_list_functions(Gen *gen, Type list) {
     fprintf(out, "static void %s(%s *list, %s value) {\n", list_name(list, "add_"), l, e);
     fprintf(out, "    if (list->length == list->capacity) {\n");
     fprintf(out, "        int64_t capacity = list->capacity == 0 ? 4 : list->capacity * 2;\n");
-    fprintf(out, "        %s *items = jabu_gc_realloc(list->items, (size_t)capacity * sizeof(%s));\n", e, e);
+    fprintf(out, "        %s *items = %s(list->items, (size_t)capacity * sizeof(%s));\n", e,
+            holds_no_pointers(elem) ? "jabu_gc_realloc_atomic" : "jabu_gc_realloc", e);
     fprintf(out, "        list->items = items;\n        list->capacity = capacity;\n    }\n");
     fprintf(out, "    list->items[list->length++] = value;\n}\n\n");
 
@@ -3181,11 +3229,43 @@ static void emit_list_functions(Gen *gen, Type list) {
     fprintf(out, "static %s %s(%s list, %s value) {\n", l, list_name(list, "with_"), l, e);
     fprintf(out, "    %s(&list, value);\n    return list;\n}\n\n", list_name(list, "add_"));
 
+    /* copy and repeat make the list at its final size at once, instead of growing it item by item */
+    const char *alloc = holds_no_pointers(elem) ? "jabu_gc_alloc_atomic" : "jabu_gc_alloc";
     fprintf(out, "static %s %s(%s list) {\n", l, list_name(list, "copy_"), l);
     fprintf(out, "    %s result = { 0 };\n", l);
-    fprintf(out, "    for (int64_t i = 0; i < list.length; i++) %s(&result, ", list_name(list, "add_"));
-    write_copy_of(gen, elem, "list.items[i]");
-    fprintf(out, ");\n    return result;\n}\n\n");
+    fprintf(out, "    if (list.length == 0) return result;\n");
+    fprintf(out, "    result.items = %s((size_t)list.length * sizeof(%s));\n", alloc, e);
+    fprintf(out, "    result.capacity = list.length;\n");
+    if (holds_no_pointers(elem) || elem == TYPE_STR) {
+        fprintf(out, "    memcpy(result.items, list.items, (size_t)list.length * sizeof(%s));\n", e);
+        fprintf(out, "    result.length = list.length;\n");
+    } else {
+        fprintf(out, "    for (int64_t i = 0; i < list.length; i++) result.items[result.length++] = ");
+        write_copy_of(gen, elem, "list.items[i]");
+        fprintf(out, ";\n");
+    }
+    fprintf(out, "    return result;\n}\n\n");
+
+    fprintf(out, "static %s %s(%s list, int64_t times) {\n", l, list_name(list, "repeat_"), l);
+    fprintf(out, "    %s result = { 0 };\n", l);
+    fprintf(out, "    if (times < 0) jabu_panic(\"repeat needs a count of 0 or more\");\n");
+    fprintf(out, "    int64_t total = jabu_mul(list.length, times);\n");
+    fprintf(out, "    if (total == 0) return result;\n");
+    fprintf(out, "    result.items = %s((size_t)total * sizeof(%s));\n", alloc, e);
+    fprintf(out, "    result.capacity = total;\n");
+    if (holds_no_pointers(elem) || elem == TYPE_STR) {
+        fprintf(out, "    if (list.length == 1) {\n");
+        fprintf(out, "        for (int64_t i = 0; i < total; i++) result.items[i] = list.items[0];\n");
+        fprintf(out, "        result.length = total;\n        return result;\n    }\n");
+        fprintf(out, "    for (int64_t t = 0; t < times; t++) memcpy(result.items + t * list.length, list.items, (size_t)list.length * sizeof(%s));\n", e);
+        fprintf(out, "    result.length = total;\n");
+    } else {
+        fprintf(out, "    for (int64_t t = 0; t < times; t++) {\n");
+        fprintf(out, "        for (int64_t i = 0; i < list.length; i++) result.items[result.length++] = ");
+        write_copy_of(gen, elem, "list.items[i]");
+        fprintf(out, ";\n    }\n");
+    }
+    fprintf(out, "    return result;\n}\n\n");
 
     fprintf(out, "static const char *%s(%s list) {\n", list_name(list, "str_"), l);
     fprintf(out, "    const char *text = \"[\";\n");
@@ -3262,7 +3342,7 @@ static void emit_map_functions(Gen *gen, Type map) {
     fprintf(out, "    map->slots[i] = position + 1;\n}\n\n");
 
     fprintf(out, "static void reindex_%s(%s *map, int64_t slot_count) {\n", m, m);
-    fprintf(out, "    int64_t *slots = jabu_gc_alloc((size_t)slot_count * sizeof(int64_t));\n");
+    fprintf(out, "    int64_t *slots = jabu_gc_alloc_atomic((size_t)slot_count * sizeof(int64_t));\n");
     fprintf(out, "    map->slots = slots;\n    map->slot_count = slot_count;\n");
     fprintf(out, "    for (int64_t p = 0; p < map->length; p++) index_%s(map, p);\n}\n\n", m);
 
@@ -3271,9 +3351,11 @@ static void emit_map_functions(Gen *gen, Type map) {
     fprintf(out, "    if (found >= 0) {\n        map->values[found] = value;\n        return;\n    }\n");
     fprintf(out, "    if (map->length == map->capacity) {\n");
     fprintf(out, "        int64_t capacity = map->capacity == 0 ? 4 : map->capacity * 2;\n");
-    fprintf(out, "        %s *keys = jabu_gc_realloc(map->keys, (size_t)capacity * sizeof(%s));\n", k, k);
+    fprintf(out, "        %s *keys = %s(map->keys, (size_t)capacity * sizeof(%s));\n", k,
+            holds_no_pointers(key) ? "jabu_gc_realloc_atomic" : "jabu_gc_realloc", k);
     fprintf(out, "        map->keys = keys;\n");
-    fprintf(out, "        %s *values = jabu_gc_realloc(map->values, (size_t)capacity * sizeof(%s));\n", v, v);
+    fprintf(out, "        %s *values = %s(map->values, (size_t)capacity * sizeof(%s));\n", v,
+            holds_no_pointers(value) ? "jabu_gc_realloc_atomic" : "jabu_gc_realloc", v);
     fprintf(out, "        map->values = values;\n");
     fprintf(out, "        map->capacity = capacity;\n    }\n");
     fprintf(out, "    map->keys[map->length] = key;\n    map->values[map->length] = value;\n    map->length++;\n");
